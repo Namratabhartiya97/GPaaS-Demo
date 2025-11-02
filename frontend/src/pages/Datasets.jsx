@@ -154,13 +154,13 @@ function Datasets() {
                         View Documents
                       </button>
                       <button
-                        onClick={() => navigate(`/workflows/${ds.id}`)}
+                        onClick={() => navigate(`/use-cases/${ds.id}`)}
                         className="flex-1 flex items-center justify-center text-white bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 rounded-lg px-3 py-2 font-medium text-sm transition-all duration-300"
                       >
                         <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                         </svg>
-                        Workflows
+                        Use Cases
                       </button>
                     </div>
                   </div>

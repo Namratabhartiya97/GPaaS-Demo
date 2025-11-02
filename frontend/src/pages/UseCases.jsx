@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import axios from 'axios';
 import { useParams, useNavigate } from 'react-router-dom';
 
-function Workflows() {
+function UseCases() {
   const { datasetId } = useParams();
   const navigate = useNavigate();
   const [datasets, setDatasets] = useState([]);
@@ -22,43 +22,55 @@ function Workflows() {
   // Sample questions for each workflow type and specific datasets
   const sampleQuestions = {
     'financial_analysis': {
-      'sec_filings_jpm': [
-        "What were JPMorgan Chase's Q3 2024 revenue and profit margins compared to Q3 2023?",
-        "How did JPMorgan's investment banking division perform in fiscal year 2024?",
-        "What credit loss provisions did JPMorgan report in their latest 10-K filing?",
-        "What are JPMorgan's key strategic initiatives for digital banking transformation?"
+      'sec_filings_nvda': [
+        "What were NVIDIA's datacenter revenue and AI chip sales trends in 2024?",
+        "How did NVIDIA's gaming segment perform in fiscal year 2024?",
+        "What are NVIDIA's gross margins on AI accelerators in their latest 10-K filing?",
+        "What are NVIDIA's key strategic partnerships for AI infrastructure in 2024?"
+      ],
+      'sec_filings_tsla': [
+        "What were Tesla's total vehicle deliveries and production numbers in 2024?",
+        "How did Tesla's energy generation and storage segment perform in fiscal 2024?",
+        "What were Tesla's automotive gross margins excluding regulatory credits in 2024?",
+        "What is Tesla's cash position and free cash flow in their latest 10-K filing?"
       ],
       'sec_filings_aapl': [
-        "How did Apple's iPhone revenue perform in Q4 2024 versus Q4 2023?",
+        "How did Apple's iPhone revenue perform in fiscal year 2024?",
         "What were Apple's Services segment growth trends in fiscal 2024?",
-        "How much did Apple spend on R&D in 2024 compared to previous years?",
+        "What are Apple's total operating expenses breakdown in their latest 10-K filing?",
         "What are Apple's supply chain risks mentioned in their latest 10-K?"
       ],
       'sec_filings_msft': [
-        "What was Microsoft's Azure revenue growth in Q2 2024?",
-        "How did Microsoft's productivity segment perform in fiscal year 2024?",
+        "How did Microsoft's Intelligent Cloud segment perform in fiscal year 2024?",
+        "What were Microsoft's productivity and business processes revenue in 2024?",
         "What are Microsoft's AI-related investments mentioned in recent filings?",
         "What were Microsoft's operating margins for each business segment in 2024?"
       ],
       'sec_filings_goog': [
-        "How did Google's advertising revenue perform in Q3 2024?",
+        "How did Google's advertising revenue perform in 2024?",
         "What was YouTube's revenue contribution in Alphabet's 2024 financial results?",
         "What are Google Cloud's growth metrics compared to competitors?",
         "How much did Alphabet invest in AI and machine learning in 2024?"
       ],
       'default': [
-        "What were the key financial highlights in Q3 2024?",
+        "What were the key financial highlights in 2024?",
         "How has revenue growth trended from 2023 to 2024?",
         "What are the main risk factors mentioned in the latest 10-K filing?",
         "What is the company's debt-to-equity ratio and liquidity position in 2024?"
       ]
     },
     'risk_assessment': {
-      'sec_filings_jpm': [
-        "What regulatory risks does JPMorgan identify from Basel III capital requirements?",
-        "How is JPMorgan addressing cybersecurity risks in digital banking?",
-        "What climate-related financial risks does JPMorgan report in 2024?",
-        "How do interest rate changes in 2024 affect JPMorgan's loan portfolio?"
+      'sec_filings_nvda': [
+        "What supply chain risks does NVIDIA identify for semiconductor manufacturing in 2024?",
+        "How is NVIDIA addressing export control risks from US-China trade restrictions?",
+        "What competitive risks does NVIDIA face in the AI accelerator market?",
+        "How do geopolitical tensions affect NVIDIA's global chip sales in 2024?"
+      ],
+      'sec_filings_tsla': [
+        "What production and manufacturing risks does Tesla identify in their 2024 filings?",
+        "How is Tesla addressing battery supply chain and raw material cost risks?",
+        "What regulatory and safety risks does Tesla face for autonomous driving technology?",
+        "How do macroeconomic conditions and interest rates impact Tesla's vehicle demand in 2024?"
       ],
       'sec_filings_aapl': [
         "What supply chain risks does Apple face from China operations?",
@@ -81,16 +93,16 @@ function Workflows() {
     },
     'quarterly_trends': {
       'sec_filings_aapl': [
-        "How has Apple's iPhone unit sales trended from Q1 2023 to Q4 2024?",
-        "What are the quarterly revenue patterns for Apple Services over the past 8 quarters?",
-        "How do Apple's gross margins compare across Q2, Q3, and Q4 2024?",
-        "What seasonal trends does Apple show in Mac and iPad sales from 2023-2024?"
+        "What are Apple's revenue trends across different product categories in 2024?",
+        "How has Apple's Services segment revenue grown over recent quarters?",
+        "What are Apple's gross margin trends across different business segments?",
+        "What seasonal patterns does Apple show in product sales throughout the year?"
       ],
       'default': [
-        "How have quarterly revenues trended from Q1 2023 to Q4 2024?",
-        "What seasonal patterns emerge in quarterly performance over 2023-2024?",
-        "How do quarterly margins compare across the past 8 reporting periods?",
-        "What quarterly growth rates show the strongest momentum in 2024?"
+        "What are the revenue trends across recent fiscal quarters?",
+        "What seasonal patterns emerge in quarterly financial performance?",
+        "How do operating margins compare across recent reporting periods?",
+        "What business segments show the strongest growth momentum in 2024?"
       ]
     },
     'research_synthesis': [
@@ -365,7 +377,7 @@ function Workflows() {
       <div className="max-w-6xl mx-auto px-6 py-8">
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-blue-600 mb-2">
-            Workflows
+            Use Cases
           </h1>
           <p className="text-gray-600 text-lg">Intelligent document analysis and data processing pipelines</p>
         </div>
@@ -386,7 +398,7 @@ function Workflows() {
               {datasets.map(ds => (
                 <div
                   key={ds.id}
-                  onClick={() => navigate(`/workflows/${ds.id}`)}
+                  onClick={() => navigate(`/use-cases/${ds.id}`)}
                   className={`group cursor-pointer bg-white shadow-lg hover:shadow-xl rounded-xl p-4 border transition-all duration-300 hover:-translate-y-1 ${
                     ds.id === selectedDataset?.id 
                       ? 'border-blue-400 ring-2 ring-blue-400/30 bg-blue-50' 
@@ -420,7 +432,7 @@ function Workflows() {
                   </svg>
                 </div>
                 <div>
-                  <h3 className="text-2xl font-semibold text-gray-800">Available Workflows</h3>
+                  <h3 className="text-2xl font-semibold text-gray-800">Available Use Cases</h3>
                   <p className="text-gray-600">for {selectedDataset.title}</p>
                 </div>
               </div>
@@ -709,4 +721,4 @@ function Workflows() {
   );
 }
 
-export default Workflows;
+export default UseCases;

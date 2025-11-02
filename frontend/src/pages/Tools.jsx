@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
+import { useUser } from '../context/UserContext';
 
 function Tools() {
+  const { currentUser, hasPermission } = useUser();
   const [datasets, setDatasets] = useState([]);
   const [selectedDataset, setSelectedDataset] = useState('');
   const [selectedTool, setSelectedTool] = useState(null); // Track selected tool
@@ -12,14 +14,11 @@ function Tools() {
   const [sqlResult, setSqlResult] = useState('');
   const [sqlLoading, setSqlLoading] = useState(false);
   
-  // Data ingestion states
+  // Data ingestion states - SEC filings only
   const [ingestTicker, setIngestTicker] = useState('');
   const [ingestForms, setIngestForms] = useState(['10-K']);
   const [ingestAfterDate, setIngestAfterDate] = useState('');
   const [ingestBeforeDate, setIngestBeforeDate] = useState('');
-  const [ingestType, setIngestType] = useState('sec'); // 'sec' or 'research'
-  const [researchKeywords, setResearchKeywords] = useState('');
-  const [researchCategories, setResearchCategories] = useState(['finance']);
   const [ingestResult, setIngestResult] = useState('');
   const [ingestLoading, setIngestLoading] = useState(false);
 
@@ -78,14 +77,11 @@ function Tools() {
     setIngestResult('');
     setIngestLoading(true);
     try {
-      const payload = ingestType === 'sec' ? {
+      const payload = {
         ticker: ingestTicker,
         forms: ingestForms,
         after_date: ingestAfterDate,
         before_date: ingestBeforeDate
-      } : {
-        research_keywords: researchKeywords.split(',').map(k => k.trim()).filter(k => k),
-        research_categories: researchCategories
       };
 
       const res = await axios.post('/api/ingest/ingest', payload);
@@ -112,14 +108,6 @@ function Tools() {
     );
   };
 
-  const handleCategoryToggle = (category) => {
-    setResearchCategories(prev => 
-      prev.includes(category) 
-        ? prev.filter(c => c !== category)
-        : [...prev, category]
-    );
-  };
-
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="max-w-6xl mx-auto px-6 py-8">
@@ -127,12 +115,49 @@ function Tools() {
           <h1 className="text-4xl font-bold text-blue-600 mb-2">
             Tools
           </h1>
-          <p className="text-gray-600 text-lg">Advanced tools for document analysis and data processing</p>
+          <p className="text-gray-600 text-lg">Advanced tools for data ingestion, data processing, and document analysis</p>
         </div>
         
         <div className="space-y-8">
           {/* Tool cards overview */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div 
+              onClick={() => setSelectedTool('ingestion')}
+              className={`group cursor-pointer bg-white/80 backdrop-blur-sm shadow-lg hover:shadow-xl rounded-2xl p-6 border transition-all duration-300 hover:-translate-y-1 ${
+                selectedTool === 'ingestion' 
+                  ? 'border-green-400 ring-2 ring-green-400/30 bg-gradient-to-br from-green-50 to-green-100' 
+                  : 'border-white/20 hover:border-green-300'
+              } ${!hasPermission('ingest_data') ? 'opacity-75' : ''}`}
+            >
+              <div className="relative">
+                <div className="w-12 h-12 bg-gradient-to-br from-green-500 to-green-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
+                  <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
+                  </svg>
+                </div>
+                {!hasPermission('ingest_data') && (
+                  <div className="absolute -top-2 -right-2 w-8 h-8 bg-yellow-500 rounded-full flex items-center justify-center shadow-lg">
+                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                  </div>
+                )}
+              </div>
+              <h2 className="text-xl font-semibold text-gray-800 mb-2">
+                Data Ingestion
+                {!hasPermission('ingest_data') && (
+                  <span className="ml-2 text-xs rounded-full font-medium"></span>
+                )}
+              </h2>
+              <p className="text-gray-600 text-sm mb-4">Ingest SEC EDGAR filings into vector databases for semantic search and analysis.</p>
+              <div className="text-green-600 hover:text-green-700 font-medium text-sm flex items-center group-hover:gap-2 transition-all duration-300">
+                {selectedTool === 'ingestion' ? 'Selected' : 'Launch Tool'}
+                <svg className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
+            </div>
+
             <div 
               onClick={() => setSelectedTool('summarization')}
               className={`group cursor-pointer bg-white/80 backdrop-blur-sm shadow-lg hover:shadow-xl rounded-2xl p-6 border transition-all duration-300 hover:-translate-y-1 ${
@@ -147,7 +172,7 @@ function Tools() {
                 </svg>
               </div>
               <h2 className="text-xl font-semibold text-gray-800 mb-2">Document Summarization</h2>
-              <p className="text-gray-600 text-sm mb-4">Generate concise summaries of financial documents and research papers using advanced AI.</p>
+              <p className="text-gray-600 text-sm mb-4">Generate concise summaries of financial documents using advanced AI.</p>
               <div className="text-blue-600 hover:text-blue-700 font-medium text-sm flex items-center group-hover:gap-2 transition-all duration-300">
                 {selectedTool === 'summarization' ? 'Selected' : 'Launch Tool'}
                 <svg className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -173,29 +198,6 @@ function Tools() {
               <p className="text-gray-600 text-sm mb-4">Convert natural language to SQL queries for financial data analysis and reporting.</p>
               <div className="text-purple-600 hover:text-purple-700 font-medium text-sm flex items-center group-hover:gap-2 transition-all duration-300">
                 {selectedTool === 'sql' ? 'Selected' : 'Launch Tool'}
-                <svg className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </div>
-            </div>
-
-            <div 
-              onClick={() => setSelectedTool('ingestion')}
-              className={`group cursor-pointer bg-white/80 backdrop-blur-sm shadow-lg hover:shadow-xl rounded-2xl p-6 border transition-all duration-300 hover:-translate-y-1 ${
-                selectedTool === 'ingestion' 
-                  ? 'border-green-400 ring-2 ring-green-400/30 bg-gradient-to-br from-green-50 to-green-100' 
-                  : 'border-white/20 hover:border-green-300'
-              }`}
-            >
-              <div className="w-12 h-12 bg-gradient-to-br from-green-500 to-green-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
-                </svg>
-              </div>
-              <h2 className="text-xl font-semibold text-gray-800 mb-2">Data Ingestion</h2>
-              <p className="text-gray-600 text-sm mb-4">Ingest SEC filings and academic research publications into vector databases.</p>
-              <div className="text-green-600 hover:text-green-700 font-medium text-sm flex items-center group-hover:gap-2 transition-all duration-300">
-                {selectedTool === 'ingestion' ? 'Selected' : 'Launch Tool'}
                 <svg className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
@@ -282,12 +284,12 @@ function Tools() {
                 <h4 className="text-sm font-semibold text-gray-700 mb-3">Sample Questions</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {[
-                    "Show me Microsoft's revenue growth from Q1 2023 to Q4 2024 by quarter",
-                    "Find all SEC filings from Apple that mention 'iPhone' or 'Services' revenue",
-                    "List JPMorgan's risk factors from their latest 10-K filing sorted by severity",
-                    "Get Google's R&D expenses as percentage of revenue for the past 3 years",
-                    "Show all research papers published after 2023 about AI automation",
-                    "Find companies with debt-to-equity ratio above 0.5 from their latest filings"
+                    "Show me Microsoft's revenue growth from Q1 2024 to Q3 2024 by quarter",
+                    "Find all SEC filings from Apple that mention 'iPhone' or 'Services' revenue in 2024",
+                    "List NVIDIA's risk factors from their latest 10-K filing sorted by severity",
+                    "Get Tesla's automotive gross margins for each quarter in 2024",
+                    "Find all 10-K filings mentioning AI or automation technologies filed in 2024",
+                    "Compare NVIDIA and Tesla's R&D expenses as percentage of revenue in 2024"
                   ].map((question, idx) => (
                     <button
                       key={idx}
@@ -350,127 +352,85 @@ function Tools() {
                 <h3 className="text-2xl font-semibold text-gray-800">Data Ingestion</h3>
               </div>
               
+              {!hasPermission('ingest_data') ? (
+                <div className="bg-gradient-to-br from-yellow-50 to-orange-50 border-2 border-yellow-200 rounded-xl p-8 text-center">
+                  <div className="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <svg className="w-8 h-8 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                  </div>
+                  <h4 className="text-xl font-semibold text-gray-800 mb-2">Restricted Access</h4>
+                  <p className="text-gray-600 mb-4">
+                    Data Ingestion is only available to <span className="font-semibold text-green-700">Admin, Data Owners</span>.
+                  </p>
+                  <div className="bg-white rounded-lg p-4 text-left mb-4">
+                    <div className="text-sm text-gray-700 mb-2">
+                      <span className="font-semibold">Current User:</span> {currentUser.name}
+                    </div>
+                    <div className="text-sm text-gray-700 mb-2">
+                      <span className="font-semibold">Role:</span> <span className="capitalize">{currentUser.role.replace('_', ' ')}</span>
+                    </div>
+                    <div className="text-sm text-gray-700">
+                      <span className="font-semibold">Department:</span> {currentUser.department}
+                    </div>
+                  </div>
+                </div>
+              ) : (
               <div className="flex flex-col gap-6">
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Data Source</label>
-                  <div className="flex gap-4">
-                    <button
-                      onClick={() => setIngestType('sec')}
-                      className={`px-4 py-2 rounded-lg font-medium transition-all duration-200 ${
-                        ingestType === 'sec' 
-                          ? 'bg-green-500 text-white shadow-md' 
-                          : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                      }`}
-                    >
-                      SEC Filings
-                    </button>
-                    <button
-                      onClick={() => setIngestType('research')}
-                      className={`px-4 py-2 rounded-lg font-medium transition-all duration-200 ${
-                        ingestType === 'research' 
-                          ? 'bg-green-500 text-white shadow-md' 
-                          : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                      }`}
-                    >
-                      Research Papers
-                    </button>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Company Ticker</label>
+                  <input
+                    type="text"
+                    value={ingestTicker}
+                    onChange={(e) => setIngestTicker(e.target.value.toUpperCase())}
+                    placeholder="e.g., AAPL, MSFT, GOOGL"
+                    className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Filing Forms</label>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    {['10-K', '10-Q'].map(form => (
+                      <button
+                        key={form}
+                        onClick={() => handleFormToggle(form)}
+                        className={`px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
+                          ingestForms.includes(form)
+                            ? 'bg-green-500 text-white shadow-md' 
+                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                        }`}
+                      >
+                        {form}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {ingestType === 'sec' ? (
-                  <>
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Company Ticker</label>
-                      <input
-                        type="text"
-                        value={ingestTicker}
-                        onChange={(e) => setIngestTicker(e.target.value.toUpperCase())}
-                        placeholder="e.g., AAPL, MSFT, GOOGL"
-                        className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Filing Forms</label>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                        {['10-K', '10-Q'].map(form => (
-                          <button
-                            key={form}
-                            onClick={() => handleFormToggle(form)}
-                            className={`px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
-                              ingestForms.includes(form)
-                                ? 'bg-green-500 text-white shadow-md' 
-                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                            }`}
-                          >
-                            {form}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-2">After Date</label>
-                        <input
-                          type="date"
-                          value={ingestAfterDate}
-                          onChange={(e) => setIngestAfterDate(e.target.value)}
-                          className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-2">Before Date</label>
-                        <input
-                          type="date"
-                          value={ingestBeforeDate}
-                          onChange={(e) => setIngestBeforeDate(e.target.value)}
-                          className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
-                        />
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Keywords</label>
-                      <input
-                        type="text"
-                        value={researchKeywords}
-                        onChange={(e) => setResearchKeywords(e.target.value)}
-                        placeholder="e.g., machine learning, artificial intelligence"
-                        className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Categories</label>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                        {['finance', 'economics', 'computer science', 'mathematics', 'statistics', 'business'].map(category => (
-                          <button
-                            key={category}
-                            onClick={() => handleCategoryToggle(category)}
-                            className={`px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 capitalize ${
-                              researchCategories.includes(category)
-                                ? 'bg-green-500 text-white shadow-md' 
-                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                            }`}
-                          >
-                            {category}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">After Date</label>
+                    <input
+                      type="date"
+                      value={ingestAfterDate}
+                      onChange={(e) => setIngestAfterDate(e.target.value)}
+                      className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">Before Date</label>
+                    <input
+                      type="date"
+                      value={ingestBeforeDate}
+                      onChange={(e) => setIngestBeforeDate(e.target.value)}
+                      className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/20 transition-all duration-300"
+                    />
+                  </div>
+                </div>
 
                 <button
                   onClick={handleIngest}
-                  disabled={
-                    ingestLoading || 
-                    (ingestType === 'sec' && !ingestTicker) ||
-                    (ingestType === 'research' && !researchKeywords)
-                  }
+                  disabled={ingestLoading || !ingestTicker}
                   className="px-6 py-3 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-xl hover:from-green-600 hover:to-green-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-0.5"
                 >
                   {ingestLoading ? (
@@ -481,7 +441,7 @@ function Tools() {
                       </svg>
                       Ingesting...
                     </div>
-                  ) : `Ingest ${ingestType === 'sec' ? 'SEC' : 'Research'} Data`}
+                  ) : 'Ingest SEC Data'}
                 </button>
 
                 {ingestResult && (
@@ -491,18 +451,7 @@ function Tools() {
                   </div>
                 )}
               </div>
-            </div>
-          )}
-
-          {!selectedTool && (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 bg-gradient-to-br from-gray-400 to-gray-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
-                </svg>
-              </div>
-              <h3 className="text-xl font-semibold text-gray-800 mb-2">Select a Tool</h3>
-              <p className="text-gray-600">Choose a tool from the options above to get started with document analysis and data processing.</p>
+              )}
             </div>
           )}
         </div>

@@ -382,7 +382,7 @@ function Dashboard() {
                   
                   <div className="space-y-4 text-gray-700 leading-relaxed">
                     <p>
-                      This prototype demonstrates how enterprises can accelerate GenAI adoption by eliminating infrastructure complexity. 
+                      This platform demonstrates how enterprises can accelerate GenAI adoption by eliminating infrastructure complexity. 
                       Teams ingest SEC filings via company tickers through an intuitive web interface and query them using natural language—the platform automates 
                       document chunking, OpenAI embedding generation, and Pinecone vector storage behind the scenes.
                     </p>

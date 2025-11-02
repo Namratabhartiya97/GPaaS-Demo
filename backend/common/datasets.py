@@ -38,11 +38,45 @@ def get_datasets() -> List[Dict[str, Any]]:
     """
     return [
         {
-            "id": "sec_filings_jpm",
-            "title": "SEC Filings - JPMorgan Chase",
+            "id": "sec_filings_nvda",
+            "title": "SEC Filings - NVIDIA Corp.",
             "category": "Financial Reports",
             "vector_db": "Pinecone",
-            "namespace": "sec_filings_jpm",
+            "namespace": "sec_filings_nvda",
+            "dimension": 1536,
+            "vectors": 50,
+            "updated": _today_str(),
+            "workflows": [
+                {
+                    "id": "financial_analysis",
+                    "title": "Financial Analysis Workflow",
+                    "description": "Extract and analyze key financial metrics from 10‑K filings",
+                    "agents": [
+                        "Data Retrieval Agent",
+                        "Financial Extraction Agent",
+                        "Analysis Agent",
+                        "Report Generation Agent",
+                    ],
+                },
+                {
+                    "id": "risk_assessment",
+                    "title": "Risk Assessment Workflow",
+                    "description": "Identify and categorize business risks from regulatory filings",
+                    "agents": [
+                        "Document Parser Agent",
+                        "Risk Identification Agent",
+                        "Classification Agent",
+                        "Summary Agent",
+                    ],
+                },
+            ],
+        },
+        {
+            "id": "sec_filings_tsla",
+            "title": "SEC Filings - Tesla Inc.",
+            "category": "Financial Reports",
+            "vector_db": "Pinecone",
+            "namespace": "sec_filings_tsla",
             "dimension": 1536,
             "vectors": 50,
             "updated": _today_str(),

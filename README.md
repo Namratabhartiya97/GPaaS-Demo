@@ -1,6 +1,6 @@
 # GPaaS: Generative AI Platform as a Service
 
-A demo platform showcasing Generative AI implementation with Pinecone vector database integration, FastAPI microservices architecture, and modern React frontend. The platform demonstrates unified vector indexing, agent-based RAG workflows, and complete source attribution for enterprise use cases.
+A demo platform showcasing Generative AI implementation with Pinecone vector database integration, FastAPI microservices architecture, and modern React frontend. The platform demonstrates unified vector indexing, agent-based RAG use cases, and complete source attribution for enterprise applications.
 
 ## Overview
 
@@ -8,14 +8,14 @@ This platform addresses key enterprise challenges in GenAI adoption:
 
 - **Data Fragmentation**: Unified vector indexing across multiple data sources (SEC filings, research papers)
 - **Governance Gaps**: Complete audit trails and source attribution for compliance
-- **Reusability**: Pre-built agent workflows that work across different datasets
+- **Reusability**: Pre-built agent use cases that work across different datasets
 - **Scalability**: Microservices architecture ready for cloud deployment
 
 The implementation uses Pinecone vector database with actual document embeddings across different specialized namespaces, providing authentic RAG capabilities.
 
 ## Agentic RAG Architecture (Lightweight Real Agents)
 
-This platform implements a **real agent-based RAG system** without using LangChain or CrewAI. Each agent is a lightweight Python class with specific responsibilities, orchestrated through a simple sequential workflow.
+This platform implements a **real agent-based RAG system** without using LangChain or CrewAI. Each agent is a lightweight Python class with specific responsibilities, orchestrated through a simple sequential pipeline for different use cases.
 
 ### Real Agent Implementation
 
@@ -163,14 +163,14 @@ class CitationAgent(BaseAgent):
         return context
 ```
 
-### Workflow Orchestration
+### Use Case Orchestration
 
-**WorkflowOrchestrator Class**
+**UseCaseOrchestrator Class**
 
 ```python
-class WorkflowOrchestrator:
-    def create_workflow(self, workflow_type: str) -> List[BaseAgent]:
-        if workflow_type == "financial_analysis":
+class UseCaseOrchestrator:
+    def create_use_case(self, use_case_type: str) -> List[BaseAgent]:
+        if use_case_type == "financial_analysis":
             return [
                 DataRetrievalAgent(self.pc, self.index_name),
                 FinancialExtractionAgent(),
@@ -178,17 +178,17 @@ class WorkflowOrchestrator:
                 SynthesisAgent(),
                 CitationAgent()
             ]
-        elif workflow_type == "risk_assessment":
+        elif use_case_type == "risk_assessment":
             return [
                 DataRetrievalAgent(self.pc, self.index_name),
                 AnalysisAgent(),
                 SynthesisAgent(),
                 CitationAgent()
             ]
-        # ... more workflow types
+        # ... more use case types
     
-    def run_workflow(self, workflow_type: str, context: Dict) -> Dict:
-        agents = self.create_workflow(workflow_type)
+    def run_use_case(self, use_case_type: str, context: Dict) -> Dict:
+        agents = self.create_use_case(use_case_type)
         
         # Execute agents sequentially
         for agent in agents:
@@ -216,18 +216,18 @@ class WorkflowOrchestrator:
 
 1. **User Request**
 ```json
-POST /workflows/sec_filings_msft/financial_analysis
+POST /use-cases/sec_filings_nvda/financial_analysis
 {
-  "question": "What was Microsoft's revenue growth in Q2 2024?"
+  "question": "What was NVIDIA's datacenter revenue in fiscal year 2024?"
 }
 ```
 
 2. **Orchestrator Initialization**
 ```python
-orchestrator = WorkflowOrchestrator(pinecone_client, index_name)
+orchestrator = UseCaseOrchestrator(pinecone_client, index_name)
 context = {
-    "question": "What was Microsoft's revenue growth in Q2 2024?",
-    "namespace": "sec_filings_msft",
+    "question": "What was NVIDIA's datacenter revenue in fiscal year 2024?",
+    "namespace": "sec_filings_nvda",
     "top_k": 5
 }
 ```
@@ -258,13 +258,13 @@ CitationAgent.execute(context)
 4. **Response**
 ```json
 {
-  "answer": "Microsoft reported 12% revenue growth in Q2 2024...",
+  "answer": "NVIDIA's datacenter revenue reached $47.5 billion in fiscal 2024...",
   "sources": [
     {
-      "snippet": "Revenue increased to $56.5 billion...",
-      "citation": "Document: msft_10q_2024_q2 | Relevance: 0.89",
-      "document_id": "msft_10q_2024_q2",
-      "score": 0.89
+      "snippet": "Datacenter revenue increased 217% year-over-year to $47.5 billion...",
+      "citation": "Document: nvda_10k_2024 | Relevance: 0.92",
+      "document_id": "nvda_10k_2024",
+      "score": 0.92
     }
   ],
   "agents": [
@@ -286,13 +286,13 @@ CitationAgent.execute(context)
 - Agents pass rich context between steps
 
 **Lightweight:**
-- No heavy frameworks or dependencies
+- No heavy frameworks required (frameworks like LangChain can be used if needed)
 - Simple Python classes with clear responsibilities
-- 300 lines of code vs. thousands in LangChain
-- Easy to understand and modify
+- ~300 lines of custom agent code keeps the implementation transparent
+- Easy to understand, debug, and modify for prototyping
 
 **Flexible:**
-- Different workflows use different agent combinations
+- Different use cases use different agent combinations
 - Easy to add new agents for new capabilities
 - Agents are composable and reusable
 
@@ -332,10 +332,10 @@ class RiskDetectionAgent(BaseAgent):
         return context
 ```
 
-Then add to workflow:
+Then add to use case:
 ```python
-def create_workflow(self, workflow_type: str):
-    if workflow_type == "risk_assessment":
+def create_use_case(self, use_case_type: str):
+    if use_case_type == "risk_assessment":
         return [
             DataRetrievalAgent(...),
             RiskDetectionAgent(),  # New agent!
@@ -392,7 +392,7 @@ npm run dev
 ### Backend Services
 
 **Query Service (Port 8005)**
-- Orchestrates RAG workflows with multi-agent pipelines
+- Orchestrates RAG use cases with multi-agent pipelines
 - Manages dataset exploration and metadata
 - Performs real-time vector similarity search via Pinecone
 - Generates responses using OpenAI GPT models
@@ -409,7 +409,7 @@ npm run dev
 
 **Common Modules**
 - Shared embedding functions for OpenAI and AWS Bedrock
-- Dataset definitions with workflow configurations
+- Dataset definitions with use case configurations
 - Pinecone client initialization and management
 - Reusable utilities for chunking and text processing
 
@@ -424,7 +424,7 @@ npm run dev
 
 **Application Structure**
 - **Datasets Page**: Browse available data sources with real-time Pinecone statistics
-- **Workflows Page**: Execute agent-based RAG pipelines with visual progress tracking
+- **Use Cases Page**: Execute agent-based RAG pipelines with visual progress tracking
 - **Tools Page**: Access document summarization and natural language to SQL conversion
 - **Sidebar Navigation**: Persistent navigation with active route highlighting
 
@@ -438,15 +438,16 @@ npm run dev
 **Pinecone Configuration**
 - Index dimension: 1536 (matches OpenAI ada-002 embeddings)
 - Metric: Cosine similarity for semantic search
-- Total vectors: 1,762 across 5 namespaces
+- Total vectors: ~1,646 across 6 namespaces
 - Metadata fields: document_id, chunk_index, source, title, date
 
 **Namespace Organization**
 - `sec_filings_msft`: Microsoft Corporation SEC documents (1,426 vectors)
-- `sec_filings_jpm`: JPMorgan Chase financial filings (50 vectors)
+- `sec_filings_nvda`: NVIDIA Corp. GPU and AI accelerator filings (50 vectors)
+- `sec_filings_tsla`: Tesla Inc. electric vehicle and energy filings (50 vectors)
 - `sec_filings_aapl`: Apple Inc. quarterly and annual reports (50 vectors)
-- `sec_filings_goog`: Alphabet Inc. regulatory documents (50 vectors)
-- `research_data`: Academic papers on AI automation (36 vectors)
+- `sec_filings_goog`: Alphabet Inc. (Google) regulatory documents (50 vectors)
+- `research_data`: Academic research papers (20 vectors)
 
 **Document Processing Pipeline**
 1. Document fetching from external APIs (SEC Edgar, arXiv)
@@ -457,37 +458,25 @@ npm run dev
 6. Index statistics update for real-time monitoring
 
 ## Datasets
-
 ### SEC Financial Filings
 
-The platform includes real SEC 10-K and 10-Q forms from major corporations:
-
-**What are 10-K and 10-Q Forms?**
-- **10-K**: Comprehensive annual reports filed with the SEC containing audited financial statements, business operations overview, risk factors, management discussion and analysis (MD&A), and detailed financial performance metrics
-- **10-Q**: Quarterly reports filed within 40 days of quarter end containing unaudited financial statements, quarterly performance updates, cash flow statements, and significant business developments
+The platform includes real SEC 10-K and 10-Q forms from major corporations, providing authentic financial data for AI-powered analysis.
 
 **Available Companies**
-- **Microsoft Corporation** (1,426 documents): Extensive collection of annual and quarterly filings including revenue breakdowns, Azure cloud performance, Office 365 metrics, and strategic initiatives
-- **JPMorgan Chase** (50 documents): Banking and financial services filings with investment performance, risk disclosures, and regulatory compliance
-- **Apple Inc.** (50 documents): Consumer technology reports featuring iPhone sales, services revenue, geographic performance, and supply chain analysis
-- **Alphabet Inc.** (50 documents): Google parent company filings with advertising revenue, YouTube metrics, cloud computing growth, and AI investments
+- **Microsoft Corporation** (1,426 vectors): Comprehensive collection of annual and quarterly filings with revenue breakdowns, cloud performance, and strategic initiatives
+- **NVIDIA Corp.** (50 vectors): GPU and AI accelerator filings featuring datacenter revenue, gaming performance, and AI chip sales
+- **Tesla Inc.** (50 vectors): Electric vehicle and energy filings with production numbers, automotive margins, and battery technology
+- **Apple Inc.** (50 vectors): Consumer technology reports with product sales, services revenue, and supply chain analysis
+- **Alphabet Inc.** (50 vectors): Google parent company filings with advertising revenue, cloud growth, and AI investments
 
-Data for more companies can be fetched and upserted into Pinecone using the Data Ingestion Tool
-
-**Use Cases**
-- Financial performance analysis and trend identification
-- Competitive intelligence across industry peers
-- Risk assessment and regulatory compliance monitoring
-- Automated metric extraction for investment research
+Data for additional companies can be ingested using the Data Ingestion Tool.
 
 ### Research Publications
 
-**Academic Papers Collection** (50 documents)
+**Academic Papers Collection** (20 vectors)
 - Generative AI adoption in enterprise environments
-- Automation impact on remote work and productivity
 - AI governance frameworks and best practices
 - Vector database architectures and RAG implementations
-- Enterprise AI transformation case studies
 
 **Research Sources**
 - arXiv preprints in computer science and AI categories
@@ -508,20 +497,20 @@ Data for more companies can be fetched and upserted into Pinecone using the Data
 ```
 GET /datasets
 ```
-Returns all available datasets with metadata including namespace, vector count, and available workflows.
+Returns all available datasets with metadata including namespace, vector count, and available use cases.
 
 **Response Example:**
 ```json
 [
   {
-    "id": "sec_filings_msft",
-    "title": "SEC Filings - Microsoft Corp.",
+    "id": "sec_filings_nvda",
+    "title": "SEC Filings - NVIDIA Corp.",
     "category": "Financial Reports",
     "vector_db": "Pinecone",
-    "namespace": "sec_filings_msft",
+    "namespace": "sec_filings_nvda",
     "dimension": 1536,
-    "vectors": 1426,
-    "updated": "2025-10-31",
+    "vectors": 50,
+    "updated": "2025-11-02",
     "workflows": [...]
   }
 ]
@@ -531,13 +520,13 @@ Returns all available datasets with metadata including namespace, vector count, 
 ```
 GET /datasets/{dataset_id}
 ```
-Returns detailed information for a specific dataset including all workflow definitions.
+Returns detailed information for a specific dataset including all use case definitions.
 
-**Workflow Information**
+**Use Case Information**
 ```
 GET /datasets/{dataset_id}/workflows
 ```
-Lists all available agent-based workflows for a dataset with agent chain definitions.
+Lists all available agent-based use cases for a dataset with agent chain definitions.
 
 **Document Retrieval**
 ```
@@ -545,11 +534,11 @@ GET /datasets/{dataset_id}/documents
 ```
 Retrieves sample document IDs and metadata from the dataset's Pinecone namespace.
 
-**Workflow Execution**
+**Use Case Execution**
 ```
-POST /workflows/{dataset_id}/{workflow_id}
+POST /use-cases/{dataset_id}/{use_case_id}
 ```
-Executes an agent-based RAG workflow with the following process:
+Executes an agent-based RAG use case with the following process:
 1. Embeds user question using OpenAI
 2. Queries Pinecone namespace for relevant documents
 3. Retrieves top-k chunks with metadata
@@ -559,22 +548,22 @@ Executes an agent-based RAG workflow with the following process:
 **Request Body:**
 ```json
 {
-  "question": "What was Microsoft's revenue growth in Q2?"
+  "question": "What was NVIDIA's datacenter revenue in fiscal 2024?"
 }
 ```
 
 **Response:**
 ```json
 {
-  "answer": "Microsoft reported 12% revenue growth...",
+  "answer": "NVIDIA's datacenter revenue reached $47.5 billion...",
   "sources": [
     {
-      "snippet": "Revenue increased to $56.5 billion...",
-      "citation": "Microsoft 10-Q Q2 2024",
-      "namespace": "sec_filings_msft",
-      "document_id": "msft_10q_2024_q2",
-      "chunk_id": "msft_10q_2024_q2_3",
-      "score": 0.89,
+      "snippet": "Datacenter revenue increased 217% year-over-year...",
+      "citation": "NVIDIA 10-K Fiscal 2024",
+      "namespace": "sec_filings_nvda",
+      "document_id": "nvda_10k_2024",
+      "chunk_id": "nvda_10k_2024_5",
+      "score": 0.92,
       "metadata": {...}
     }
   ],
@@ -596,8 +585,8 @@ Generates concise summaries of specific documents from a dataset.
 **Request Body:**
 ```json
 {
-  "dataset_id": "sec_filings_msft",
-  "doc_id": "msft_10k_2024"
+  "dataset_id": "sec_filings_nvda",
+  "doc_id": "nvda_10k_2024"
 }
 ```
 
@@ -651,11 +640,11 @@ Processes and indexes documents into Pinecone. Supports both SEC filings and res
 ```json
 {
   "status": "success",
-  "detail": "Ingested 5 documents into namespace sec_filings_msft",
+  "detail": "Ingested 5 documents into namespace sec_filings_nvda",
   "total_vectors": 250,
   "document_titles": [
-    "Microsoft Corp - 10-K - 2024",
-    "Microsoft Corp - 10-Q - Q1 2024",
+    "NVIDIA Corp - 10-K - Fiscal 2024",
+    "NVIDIA Corp - 10-Q - Q2 Fiscal 2024",
     ...
   ]
 }
@@ -664,24 +653,18 @@ Processes and indexes documents into Pinecone. Supports both SEC filings and res
 ## Key Features
 
 ### Real Vector Search with Pinecone
-- Authentic semantic search across 1,762 real document embeddings
+- Authentic semantic search across ~1,646 real document embeddings
 - Cosine similarity matching for precise document retrieval
 - Namespace isolation for multi-tenant data separation
 - Top-k retrieval with configurable relevance thresholds
 - Real-time index statistics and monitoring
 
-### Agent-Based RAG Workflows
+### Agent-Based RAG Use Cases
 - Multi-step agentic pipelines without LangChain dependency
 - Specialized agents for retrieval, analysis, synthesis, and citation
 - Sequential execution with validation at each step
 - Visual progress tracking in frontend UI
 - Confidence thresholds for quality assurance
-
-**Example Agent Chain:**
-1. **Data Retrieval Agent**: Queries Pinecone for relevant documents
-2. **Financial Analysis Agent**: Extracts metrics and key insights
-3. **Synthesis Agent**: Combines information into coherent response
-4. **Citation Agent**: Adds proper source attribution and references
 
 ### Complete Source Attribution
 Every AI response includes full lineage tracking:
@@ -692,36 +675,17 @@ Every AI response includes full lineage tracking:
 - Complete metadata including title, date, source URL
 - Direct text snippets with proper citations
 
-This enables:
-- Audit compliance and regulatory requirements
-- Fact verification and response validation
-- User trust through transparency
-- Citation management for research purposes
-
-### Document Summarization
-- Retrieves full document content from Pinecone
-- Generates concise summaries using OpenAI GPT models
-- Preserves key information and main themes
-- Configurable summary length and style
-- Works across all dataset types
-
-### Natural Language to SQL
-- Converts plain English to SQL SELECT statements
-- Supports common query patterns and joins
-- Includes WHERE clauses and filtering logic
-- Handles aggregations and grouping
-- Useful for business analysts and non-technical users
+This enables audit compliance, fact verification, and user trust through transparency.
 
 ### Enterprise Governance
 - **Namespace Isolation**: Separate data collections for different business units
 - **Immutable Lineage**: Complete audit trail from query to source
 - **Metadata Preservation**: Rich document metadata for compliance
 - **Access Control Ready**: Foundation for role-based access implementation
-- **Version Tracking**: Document update timestamps and history
 
 ## AWS Deployment
 
-The platform includes a production-ready CloudFormation template in `infra/aws-infrastructure.yaml` for complete AWS deployment.
+The platform includes a CloudFormation template in `infra/aws-infrastructure.yaml` for complete AWS deployment.
 
 ### Infrastructure Components
 
@@ -783,7 +747,7 @@ aws cloudformation create-stack \
     ParameterKey=PineconeApiKey,ParameterValue=your_pinecone_key \
     ParameterKey=OpenAIApiKey,ParameterValue=your_openai_key \
     ParameterKey=PineconeIndex,ParameterValue=your_index_name \
-    ParameterKey=Environment,ParameterValue=production \
+    ParameterKey=Environment,ParameterValue=development \
   --capabilities CAPABILITY_IAM
 ```
 
@@ -918,7 +882,7 @@ aws cloudformation delete-stack --stack-name gpaas-platform
 gpaas_demo/
 ├── backend/
 │   ├── common/
-│   │   ├── datasets.py          # Dataset definitions and workflows
+│   │   ├── datasets.py          # Dataset definitions and use cases
 │   │   └── embeddings.py        # OpenAI/Bedrock embedding functions
 │   ├── query_service/
 │   │   └── main.py              # Query service FastAPI app
@@ -933,7 +897,7 @@ gpaas_demo/
 │   │   │   └── ProgressBar.jsx  # Agent progress visualization
 │   │   └── pages/
 │   │       ├── Datasets.jsx     # Dataset exploration page
-│   │       ├── Workflows.jsx    # Workflow execution page
+│   │       ├── UseCases.jsx     # Use case execution page
 │   │       └── Tools.jsx        # Utility tools page
 │   ├── package.json
 │   ├── vite.config.js           # Vite configuration with proxy
@@ -950,20 +914,19 @@ gpaas_demo/
 
 1. Navigate to the Datasets page (default view)
 2. View all available namespaces with real-time vector counts
-3. Click on a dataset to see available workflows
+3. Click on a dataset to see available use cases
 4. Review sample documents and metadata
 
-### Running Workflows
+### Running Use Cases
 
 1. Select a dataset from the Datasets page
-2. Choose a workflow (e.g., "Financial Analysis")
+2. Choose a use case (e.g., "Financial Analysis")
 3. Enter your question in natural language
 4. Watch the agent chain execute in real-time
 5. Review the AI-generated answer
 6. Examine source citations with document references
 
 ### Using Tools
-
 **Document Summarization**
 1. Navigate to Tools page
 2. Select a dataset

@@ -170,7 +170,7 @@ function UseCases() {
   useEffect(() => {
     async function fetchAll() {
       try {
-        const res = await axios.get('/api/query/datasets');
+        const res = await axios.get('/datasets');
         console.log('Workflows API Response:', res.data);
         const datasetsArray = res.data.datasets || res.data;
         console.log('Workflows Datasets Array:', datasetsArray);
@@ -234,7 +234,7 @@ function UseCases() {
       // Start agent simulation and API call in parallel
       const [_, response] = await Promise.all([
         simulateAgents(),
-        fetch(`/api/query/workflows/${selectedDataset.id}/${selectedWorkflowId}`, {
+        fetch(`/workflows/${selectedDataset.id}/${selectedWorkflowId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -328,7 +328,7 @@ function UseCases() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
           <p className="text-gray-600 text-lg">Loading workflows...</p>
@@ -339,7 +339,7 @@ function UseCases() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
         <div className="text-center">
           <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <svg className="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -359,7 +359,7 @@ function UseCases() {
   }
   if (!selectedDataset) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
         <div className="text-center">
           <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <svg className="w-10 h-10 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -373,8 +373,8 @@ function UseCases() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="max-w-6xl mx-auto px-6 py-8">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 px-4 sm:px-6 lg:px-8 py-6">
+      <div className="max-w-6xl mx-auto">
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-blue-600 mb-2">
             Use Cases

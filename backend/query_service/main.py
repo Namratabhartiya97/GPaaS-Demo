@@ -25,11 +25,19 @@ from __future__ import annotations
 
 import os
 from typing import Any, Dict, List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # Load environment variables from .env file
 from dotenv import load_dotenv
 load_dotenv()
+
+# AWS SDK for CloudWatch metrics
+try:
+    import boto3
+    from botocore.exceptions import ClientError, NoCredentialsError
+    AWS_AVAILABLE = True
+except ImportError:
+    AWS_AVAILABLE = False
 
 from fastapi import Body, FastAPI, HTTPException
 from pydantic import BaseModel
@@ -119,6 +127,247 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/health")
+async def health():
+    """Health check endpoint."""
+    return {"status": "healthy", "service": "query"}
+
+
+@app.get("/infrastructure")
+async def get_infrastructure_metrics():
+    """
+    Get AWS infrastructure metrics to showcase cloud-native capabilities.
+    Returns ECS task counts, CPU/Memory utilization, ALB metrics, and auto-scaling status.
+    """
+    if not AWS_AVAILABLE:
+        # Return mock data for local development
+        return {
+            "timestamp": datetime.utcnow().isoformat(),
+            "environment": "local",
+            "region": "local-dev",
+            "cluster": "local-dev-cluster",
+            "microservices": {
+                "count": 3,
+                "services": {
+                    "query-service": {"running": 1, "desired": 1, "status": "healthy"},
+                    "ingestion-service": {"running": 1, "desired": 1, "status": "healthy"},
+                    "frontend": {"running": 1, "desired": 1, "status": "healthy"}
+                }
+            },
+            "ecs_tasks": {
+                "total_running": 3,
+                "total_desired": 3,
+                "status": "healthy"
+            },
+            "cpu_utilization": {
+                "average_percent": 15.5,
+                "status": "normal"
+            },
+            "memory_utilization": {
+                "average_percent": 22.3,
+                "status": "normal"
+            },
+            "alb_metrics": {
+                "request_count_last_5min": 150,
+                "requests_per_minute": 30.0
+            },
+            "auto_scaling": {
+                "enabled": True,
+                "active": False,
+                "cpu_threshold": 70,
+                "min_tasks": 1,
+                "max_tasks": 10
+            },
+            "cloud_native_features": {
+                "multi_az": True,
+                "fault_tolerant": True,
+                "serverless_containers": True,
+                "load_balanced": True,
+                "auto_scaling": True,
+                "cloud_provider": "AWS"
+            }
+        }
+    
+    try:
+        region = os.getenv("AWS_REGION", "us-east-1")
+        cluster_name = "gpaas-platform-cluster"
+        
+        # Initialize AWS clients
+        cloudwatch = boto3.client('cloudwatch', region_name=region)
+        ecs = boto3.client('ecs', region_name=region)
+        
+        # Calculate time range for metrics (last 5 minutes)
+        end_time = datetime.utcnow()
+        start_time = end_time - timedelta(minutes=5)
+        
+        # Get ECS service information
+        services_response = ecs.list_services(cluster=cluster_name)
+        service_arns = services_response.get('serviceArns', [])
+        
+        # Describe services to get task counts
+        services_detail = {}
+        total_running_tasks = 0
+        total_desired_tasks = 0
+        
+        if service_arns:
+            services_info = ecs.describe_services(
+                cluster=cluster_name,
+                services=service_arns
+            )
+            
+            for service in services_info.get('services', []):
+                service_name = service['serviceName']
+                running_count = service['runningCount']
+                desired_count = service['desiredCount']
+                
+                services_detail[service_name] = {
+                    "running": running_count,
+                    "desired": desired_count,
+                    "status": "healthy" if running_count == desired_count else "scaling"
+                }
+                
+                total_running_tasks += running_count
+                total_desired_tasks += desired_count
+        
+        # Get CPU utilization metrics from CloudWatch
+        cpu_metrics = []
+        memory_metrics = []
+        
+        for service_name in services_detail.keys():
+            try:
+                # CPU Utilization
+                cpu_response = cloudwatch.get_metric_statistics(
+                    Namespace='AWS/ECS',
+                    MetricName='CPUUtilization',
+                    Dimensions=[
+                        {'Name': 'ServiceName', 'Value': service_name},
+                        {'Name': 'ClusterName', 'Value': cluster_name}
+                    ],
+                    StartTime=start_time,
+                    EndTime=end_time,
+                    Period=300,  # 5 minutes
+                    Statistics=['Average']
+                )
+                
+                if cpu_response['Datapoints']:
+                    avg_cpu = sum(dp['Average'] for dp in cpu_response['Datapoints']) / len(cpu_response['Datapoints'])
+                    cpu_metrics.append(avg_cpu)
+                
+                # Memory Utilization
+                memory_response = cloudwatch.get_metric_statistics(
+                    Namespace='AWS/ECS',
+                    MetricName='MemoryUtilization',
+                    Dimensions=[
+                        {'Name': 'ServiceName', 'Value': service_name},
+                        {'Name': 'ClusterName', 'Value': cluster_name}
+                    ],
+                    StartTime=start_time,
+                    EndTime=end_time,
+                    Period=300,
+                    Statistics=['Average']
+                )
+                
+                if memory_response['Datapoints']:
+                    avg_memory = sum(dp['Average'] for dp in memory_response['Datapoints']) / len(memory_response['Datapoints'])
+                    memory_metrics.append(avg_memory)
+                    
+            except Exception as e:
+                print(f"Error fetching metrics for {service_name}: {str(e)}")
+                continue
+        
+        # Calculate average CPU and Memory across all services
+        avg_cpu_utilization = sum(cpu_metrics) / len(cpu_metrics) if cpu_metrics else 0
+        avg_memory_utilization = sum(memory_metrics) / len(memory_metrics) if memory_metrics else 0
+        
+        # Get ALB request count
+        alb_request_count = 0
+        try:
+            alb_response = cloudwatch.get_metric_statistics(
+                Namespace='AWS/ApplicationELB',
+                MetricName='RequestCount',
+                Dimensions=[
+                    {'Name': 'LoadBalancer', 'Value': 'app/gpaas-platform-alb/*'}
+                ],
+                StartTime=start_time,
+                EndTime=end_time,
+                Period=300,
+                Statistics=['Sum']
+            )
+            
+            if alb_response['Datapoints']:
+                alb_request_count = sum(dp['Sum'] for dp in alb_response['Datapoints'])
+        except Exception as e:
+            print(f"Error fetching ALB metrics: {str(e)}")
+        
+        # Check auto-scaling status
+        auto_scaling_active = any(
+            svc['running'] != svc['desired'] 
+            for svc in services_detail.values()
+        )
+        
+        return {
+            "timestamp": datetime.utcnow().isoformat(),
+            "environment": "production",
+            "region": region,
+            "cluster": cluster_name,
+            "microservices": {
+                "count": len(services_detail),
+                "services": services_detail
+            },
+            "ecs_tasks": {
+                "total_running": total_running_tasks,
+                "total_desired": total_desired_tasks,
+                "status": "healthy" if total_running_tasks == total_desired_tasks else "scaling"
+            },
+            "cpu_utilization": {
+                "average_percent": round(avg_cpu_utilization, 2),
+                "status": "normal" if avg_cpu_utilization < 70 else "high"
+            },
+            "memory_utilization": {
+                "average_percent": round(avg_memory_utilization, 2),
+                "status": "normal" if avg_memory_utilization < 70 else "high"
+            },
+            "alb_metrics": {
+                "request_count_last_5min": int(alb_request_count),
+                "requests_per_minute": round(alb_request_count / 5, 2) if alb_request_count > 0 else 0
+            },
+            "auto_scaling": {
+                "enabled": True,
+                "active": auto_scaling_active,
+                "cpu_threshold": 70,
+                "min_tasks": 1,
+                "max_tasks": 10
+            },
+            "cloud_native_features": {
+                "multi_az": True,
+                "fault_tolerant": True,
+                "serverless_containers": True,
+                "load_balanced": True,
+                "auto_scaling": True,
+                "cloud_provider": "AWS"
+            }
+        }
+        
+    except NoCredentialsError:
+        return {
+            "error": "AWS credentials not found",
+            "environment": "local",
+            "message": "Running outside AWS environment or credentials not configured"
+        }
+    except ClientError as e:
+        return {
+            "error": f"AWS API error: {str(e)}",
+            "environment": "error",
+            "message": str(e)
+        }
+    except Exception as e:
+        return {
+            "error": f"Unexpected error: {str(e)}",
+            "environment": "error",
+            "message": str(e)
+        }
 
 
 def get_pinecone_client():

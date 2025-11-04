@@ -11,8 +11,9 @@ function Settings() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <h1 className="text-3xl font-bold text-gray-900 mb-8">Settings</h1>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 px-4 sm:px-6 lg:px-8 py-6">
+      <div className="max-w-4xl mx-auto">
+        <h1 className="text-4xl font-bold text-blue-600 mb-8">Settings</h1>
       
       <div className="bg-white rounded-lg shadow-md p-6">
         <h2 className="text-xl font-semibold text-gray-800 mb-4">API Configuration</h2>
@@ -98,6 +99,7 @@ function Settings() {
             Version 0.1.0 - Demo Application
           </p>
         </div>
+      </div>
       </div>
     </div>
   );

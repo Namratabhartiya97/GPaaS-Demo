@@ -25,7 +25,7 @@ function Tools() {
   useEffect(() => {
     async function fetchDatasets() {
       try {
-        const res = await axios.get('/api/query/datasets');
+        const res = await axios.get('/datasets');
         console.log('Tools API Response:', res.data);
         const datasetsArray = res.data.datasets || res.data;
         console.log('Tools Datasets Array:', datasetsArray);
@@ -45,7 +45,7 @@ function Tools() {
     setSummary('');
     setSummaryLoading(true);
     try {
-      const res = await axios.post('/api/query/summarize_document', {
+      const res = await axios.post('/summarize_document', {
         dataset_id: selectedDataset,
         doc_id: docId,
       });
@@ -62,7 +62,7 @@ function Tools() {
     setSqlResult('');
     setSqlLoading(true);
     try {
-      const res = await axios.post('/api/query/generate_sql', {
+      const res = await axios.post('/generate_sql', {
         query: sqlQuery,
       });
       setSqlResult(res.data.sql);
@@ -84,7 +84,7 @@ function Tools() {
         before_date: ingestBeforeDate
       };
 
-      const res = await axios.post('/api/ingest/ingest', payload);
+      const res = await axios.post('/ingest', payload);
       
       let resultMessage = `${res.data.status}: ${res.data.detail}\n\nDocuments processed: ${res.data.documents_processed}\nVectors created: ${res.data.vectors_upserted}`;
       
@@ -109,8 +109,8 @@ function Tools() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="max-w-6xl mx-auto px-6 py-8">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 px-4 sm:px-6 lg:px-8 py-6">
+      <div className="max-w-6xl mx-auto">
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-blue-600 mb-2">
             Tools

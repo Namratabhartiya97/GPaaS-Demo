@@ -14,7 +14,7 @@ function Datasets() {
   useEffect(() => {
     async function fetchDatasets() {
       try {
-        const res = await axios.get('/api/query/datasets');
+        const res = await axios.get('/datasets');
         console.log('API Response:', res.data);
         const datasetsArray = res.data.datasets || res.data;
         console.log('Datasets Array:', datasetsArray);
@@ -32,7 +32,7 @@ function Datasets() {
   const fetchDocuments = async (datasetId) => {
     setDocumentsLoading(true);
     try {
-      const res = await axios.get(`/api/query/datasets/${datasetId}/documents`);
+      const res = await axios.get(`/datasets/${datasetId}/documents`);
       setDocuments(res.data);
       setSelectedDataset(datasetId);
     } catch (err) {
@@ -74,8 +74,8 @@ function Datasets() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="max-w-6xl mx-auto px-6 py-8">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 px-4 sm:px-6 lg:px-8 py-6">
+      <div className="max-w-6xl mx-auto">
         <div className="mb-8">
           <h1 className="text-4xl font-bold text-blue-600 mb-2">
             Vectorized Datasets

@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'GPaaS Platform - Cost-optimized ECS Fargate deployment with auto-scaling'
+Description: 'GPaaS Platform - ECS Fargate deployment with auto-scaling'
 
 Parameters:
   PineconeApiKey:
@@ -20,7 +20,7 @@ Parameters:
   Environment:
     Type: String
     Description: Environment name
-    Default: production
+    Default: development
     AllowedValues: [development, staging, production]
 
 Resources:
@@ -189,6 +189,10 @@ Resources:
       VpcId: !Ref VPC
       SecurityGroupIngress:
         - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !Ref ALBSecurityGroup
+        - IpProtocol: tcp
           FromPort: 8001
           ToPort: 8001
           SourceSecurityGroupId: !Ref ALBSecurityGroup
@@ -247,13 +251,29 @@ Resources:
       HealthyThresholdCount: 2
       UnhealthyThresholdCount: 3
 
+  FrontendTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub ${AWS::StackName}-frontend-tg
+      Port: 80
+      Protocol: HTTP
+      VpcId: !Ref VPC
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckProtocol: HTTP
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      UnhealthyThresholdCount: 3
+
   # ALB Listeners
   ALBListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Properties:
       DefaultActions:
         - Type: forward
-          TargetGroupArn: !Ref QueryServiceTargetGroup
+          TargetGroupArn: !Ref FrontendTargetGroup
       LoadBalancerArn: !Ref ApplicationLoadBalancer
       Port: 80
       Protocol: HTTP
@@ -271,7 +291,7 @@ Resources:
             - '/workflows*'
             - '/summarize*'
             - '/generate_sql*'
-            - '/health*'
+            - '/infrastructure*'
       ListenerArn: !Ref ALBListener
       Priority: 100
 
@@ -361,6 +381,12 @@ Resources:
       LogGroupName: !Sub /aws/ecs/${AWS::StackName}/ingestion-service
       RetentionInDays: 14
 
+  FrontendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/ecs/${AWS::StackName}/frontend
+      RetentionInDays: 14
+
   # ECS Task Definitions
   QueryServiceTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -375,7 +401,7 @@ Resources:
       TaskRoleArn: !Ref ECSTaskRole
       ContainerDefinitions:
         - Name: query-service
-          Image: python:3.11-slim
+          Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/gpaas-query-service:latest
           Essential: true
           PortMappings:
             - ContainerPort: 8005
@@ -389,27 +415,12 @@ Resources:
               Value: !Ref PineconeIndex
             - Name: ENVIRONMENT
               Value: !Ref Environment
-          Command:
-            - /bin/bash
-            - -c
-            - |
-              pip install fastapi uvicorn pinecone-client openai python-multipart &&
-              git clone https://github.com/your-repo/gpaas-demo.git /app &&
-              cd /app &&
-              uvicorn backend.query_service.main:app --host 0.0.0.0 --port 8005
           LogConfiguration:
             LogDriver: awslogs
             Options:
               awslogs-group: !Ref QueryServiceLogGroup
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: ecs
-          HealthCheck:
-            Command:
-              - CMD-SHELL
-              - curl -f http://localhost:8005/health || exit 1
-            Interval: 30
-            Timeout: 5
-            Retries: 3
 
   IngestionServiceTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -424,7 +435,7 @@ Resources:
       TaskRoleArn: !Ref ECSTaskRole
       ContainerDefinitions:
         - Name: ingestion-service
-          Image: python:3.11-slim
+          Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/gpaas-ingestion-service:latest
           Essential: true
           PortMappings:
             - ContainerPort: 8001
@@ -438,27 +449,37 @@ Resources:
               Value: !Ref PineconeIndex
             - Name: ENVIRONMENT
               Value: !Ref Environment
-          Command:
-            - /bin/bash
-            - -c
-            - |
-              pip install fastapi uvicorn pinecone-client openai python-multipart &&
-              git clone https://github.com/your-repo/gpaas-demo.git /app &&
-              cd /app &&
-              uvicorn backend.ingestion_service.main:app --host 0.0.0.0 --port 8001
           LogConfiguration:
             LogDriver: awslogs
             Options:
               awslogs-group: !Ref IngestionServiceLogGroup
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: ecs
-          HealthCheck:
-            Command:
-              - CMD-SHELL
-              - curl -f http://localhost:8001/health || exit 1
-            Interval: 30
-            Timeout: 5
-            Retries: 3
+
+  FrontendTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${AWS::StackName}-frontend
+      Cpu: 256
+      Memory: 512
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !Ref ECSTaskExecutionRole
+      TaskRoleArn: !Ref ECSTaskRole
+      ContainerDefinitions:
+        - Name: frontend
+          Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/gpaas-frontend:latest
+          Essential: true
+          PortMappings:
+            - ContainerPort: 80
+              Protocol: tcp
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref FrontendLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
 
   # ECS Services
   QueryService:
@@ -509,6 +530,32 @@ Resources:
         - ContainerName: ingestion-service
           ContainerPort: 8001
           TargetGroupArn: !Ref IngestionServiceTargetGroup
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 50
+
+  FrontendService:
+    Type: AWS::ECS::Service
+    DependsOn: ALBListener
+    Properties:
+      ServiceName: !Sub ${AWS::StackName}-frontend
+      Cluster: !Ref ECSCluster
+      TaskDefinition: !Ref FrontendTaskDefinition
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          SecurityGroups:
+            - !Ref ECSSecurityGroup
+          Subnets:
+            - !Ref PrivateSubnet1
+            - !Ref PrivateSubnet2
+      LoadBalancers:
+        - ContainerName: frontend
+          ContainerPort: 80
+          TargetGroupArn: !Ref FrontendTargetGroup
       DeploymentConfiguration:
         MaximumPercent: 200
         MinimumHealthyPercent: 50

@@ -9,6 +9,14 @@ function Dashboard() {
   const [activeTab, setActiveTab] = useState('about');
   const [loading, setLoading] = useState(true);
 
+  // Modal state for drill-down
+  const [drillDownModal, setDrillDownModal] = useState({
+    isOpen: false,
+    title: '',
+    data: null,
+    type: ''
+  });
+
   // Executive Summary Metrics
   const [metrics, setMetrics] = useState({
     totalUseCases: 47,
@@ -19,6 +27,20 @@ function Dashboard() {
     businessUnits: 8,
     monthlyCost: 12450,
     costPerUser: 79.81
+  });
+
+  // AWS Infrastructure Metrics
+  const [infraMetrics, setInfraMetrics] = useState({
+    loading: true,
+    error: null,
+    environment: 'unknown',
+    ecs_tasks: { total_running: 0, total_desired: 0, status: 'unknown' },
+    cpu_utilization: { average_percent: 0, status: 'unknown' },
+    memory_utilization: { average_percent: 0, status: 'unknown' },
+    alb_metrics: { request_count_last_5min: 0, requests_per_minute: 0 },
+    microservices: { count: 0, services: {} },
+    auto_scaling: { enabled: false, active: false, cpu_threshold: 70, min_tasks: 1, max_tasks: 10 },
+    cloud_native_features: {}
   });
 
   // Department Adoption Data
@@ -288,10 +310,121 @@ function Dashboard() {
     );
   };
 
+  // Drill-down handlers
+  const handleCostPieClick = (data) => {
+    let detailData = [];
+    if (data.id === 'Infrastructure') {
+      detailData = [
+        { name: 'ECS Fargate', cost: 4100, description: 'Container orchestration' },
+        { name: 'Application Load Balancer', cost: 1850, description: 'Traffic distribution' },
+        { name: 'S3 Storage', cost: 950, description: 'Data storage' },
+        { name: 'CloudWatch', cost: 720, description: 'Monitoring & logs' },
+        { name: 'ECR & Networking', cost: 580, description: 'Container registry' }
+      ];
+    } else if (data.id === 'AI/ML APIs') {
+      detailData = [
+        { name: 'OpenAI API', cost: 1800, description: 'GPT-4 queries' },
+        { name: 'Embedding Services', cost: 1000, description: 'Vector embeddings' },
+        { name: 'Other AI Services', cost: 400, description: 'Additional ML tools' }
+      ];
+    } else {
+      detailData = [
+        { name: 'Data Transfer', cost: 450, description: 'Network egress' },
+        { name: 'Support & Licenses', cost: 350, description: 'AWS support plan' },
+        { name: 'Miscellaneous', cost: 250, description: 'Other services' }
+      ];
+    }
+    
+    setDrillDownModal({
+      isOpen: true,
+      title: `${data.label} Cost Breakdown`,
+      data: detailData,
+      type: 'cost'
+    });
+  };
+
+  const handleEnvironmentPieClick = (data) => {
+    const envData = environmentCostData.find(e => e.environment === data.id);
+    const detailData = departmentData
+      .filter(dept => dept.development > 0 || dept.uat > 0 || dept.production > 0)
+      .map(dept => {
+        let useCases = 0;
+        let cost = 0;
+        if (data.id === 'Development') {
+          useCases = dept.development;
+          cost = Math.round(dept.monthlyCost * 0.4);
+        } else if (data.id === 'UAT') {
+          useCases = dept.uat;
+          cost = Math.round(dept.monthlyCost * 0.35);
+        } else {
+          useCases = dept.production;
+          cost = Math.round(dept.monthlyCost * 0.25);
+        }
+        return {
+          name: dept.department,
+          useCases,
+          cost,
+          users: dept.users
+        };
+      })
+      .filter(d => d.useCases > 0)
+      .sort((a, b) => b.cost - a.cost);
+
+    setDrillDownModal({
+      isOpen: true,
+      title: `${data.label} Environment Details`,
+      data: detailData,
+      type: 'environment'
+    });
+  };
+
+  const closeDrillDownModal = () => {
+    setDrillDownModal({
+      isOpen: false,
+      title: '',
+      data: null,
+      type: ''
+    });
+  };
+
   useEffect(() => {
     setTimeout(() => {
       setLoading(false);
     }, 500);
+    
+    // Fetch infrastructure metrics
+    const fetchInfraMetrics = async () => {
+      try {
+        const response = await axios.get('/infrastructure');
+        if (response.data && !response.data.error) {
+          setInfraMetrics({
+            loading: false,
+            error: null,
+            ...response.data
+          });
+        } else {
+          setInfraMetrics(prev => ({
+            ...prev,
+            loading: false,
+            error: response.data.error || response.data.message
+          }));
+        }
+      } catch (error) {
+        console.error('Failed to fetch infrastructure metrics:', error);
+        setInfraMetrics(prev => ({
+          ...prev,
+          loading: false,
+          error: 'Failed to fetch AWS metrics'
+        }));
+      }
+    };
+    
+    fetchInfraMetrics();
+    
+    // Refresh infrastructure metrics every 30 seconds
+    const interval = setInterval(fetchInfraMetrics, 30000);
+    
+    return () => clearInterval(interval);
   }, []);
 
   const getMaturityColor = (maturity) => {
@@ -313,8 +446,8 @@ function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
+      <div className="max-w-[1400px] mx-auto w-full">
         
         {/* Header */}
         <div className="mb-8">
@@ -336,26 +469,6 @@ function Dashboard() {
               Platform Overview
             </button>
             <button
-              onClick={() => setActiveTab('departments')}
-              className={`px-6 py-3 font-semibold text-sm transition-all ${
-                activeTab === 'departments'
-                  ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50/50'
-              }`}
-            >
-              Business Units
-            </button>
-            <button
-              onClick={() => setActiveTab('costs')}
-              className={`px-6 py-3 font-semibold text-sm transition-all ${
-                activeTab === 'costs'
-                  ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50/50'
-              }`}
-            >
-              Cost Analysis
-            </button>
-            <button
               onClick={() => setActiveTab('governance')}
               className={`px-6 py-3 font-semibold text-sm transition-all ${
                 activeTab === 'governance'
@@ -372,40 +485,19 @@ function Dashboard() {
             
             {/* Platform Overview Tab (renamed from About Platform) */}
             {activeTab === 'about' && (
-              <div className="space-y-6">
+              <div className="space-y-8">
                 
-                {/* Platform Overview */}
-                <div className="bg-gradient-to-br from-slate-50 to-blue-50 shadow-lg rounded-xl p-8 border border-slate-200">
-                  <div className="mb-5">
-                    <h3 className="text-2xl font-bold text-gray-900 mb-2">GPaaS - Generative Platform as a Service</h3>
-                  </div>
-                  
-                  <div className="space-y-4 text-gray-700 leading-relaxed">
-                    <p>
-                      This platform demonstrates how enterprises can accelerate GenAI adoption by eliminating infrastructure complexity. 
-                      Teams ingest SEC filings via company tickers through an intuitive web interface and query them using natural language—the platform automates 
-                      document chunking, OpenAI embedding generation, and Pinecone vector storage behind the scenes.
-                    </p>
-                    
-                    <p>
-                      <strong className="text-gray-900">Pre-loaded datasets</strong> include curated SEC filings from January-October 2025 (AAPL, MSFT, GOOG, NVDA, TSLA), 
-                      providing query capabilities and tools for data processing and analysis. Role-based access controls (Admin, Data Owner, Business User, Auditor) 
-                      enforce enterprise governance—data ingestion is restricted to privileged roles while query execution remains accessible to all authorized users.
-                    </p>
-                  </div>
-                </div>
-
                 {/* Key Metrics Section */}
                 <div>
                   <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Key Metrics</h3>
+                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Business Performance</h3>
                     <p className="text-sm text-gray-600">
-                      Key performance indicators and use case distribution across the organization
+                      Key performance indicators tracking platform value, adoption, and ROI
                     </p>
                   </div>
 
-                  {/* KPI Cards - Reordered: Total Use Cases, Active Users, Production, Datasets */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* KPI Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                     <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
                         <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
@@ -428,7 +520,7 @@ function Dashboard() {
                       </div>
                       <div className="text-xs text-gray-600 mb-1">Active Users</div>
                       <div className="text-3xl font-bold text-gray-900">{metrics.totalUsers}</div>
-                      <div className="text-xs text-gray-500 mt-2">Platform users</div>
+                      <div className="text-xs text-gray-500 mt-2">Monthly active users</div>
                     </div>
                     <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
@@ -438,374 +530,228 @@ function Dashboard() {
                           </svg>
                         </div>
                       </div>
-                      <div className="text-xs text-gray-600 mb-1">Production</div>
+                      <div className="text-xs text-gray-600 mb-1">Production Use Cases</div>
                       <div className="text-3xl font-bold text-green-600">{metrics.productionCount}</div>
                       <div className="text-xs text-gray-500 mt-2">
-                        {((metrics.productionCount / metrics.totalUseCases) * 100).toFixed(0)}% of total
                       </div>
                     </div>
                     <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
                         <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                           </svg>
                         </div>
                       </div>
-                      <div className="text-xs text-gray-600 mb-1">Datasets</div>
-                      <div className="text-3xl font-bold text-gray-900">5</div>
-                      <div className="text-xs text-gray-500 mt-2">Active namespaces</div>
+                      <div className="text-xs text-gray-600 mb-1">Platform Cost</div>
+                      <div className="text-3xl font-bold text-gray-900">${(metrics.monthlyCost * 12 / 1000).toFixed(0)}k</div>
                     </div>
-                  </div>
-                </div>
-
-                {/* Key Features */}
-                <div>
-                  <h3 className="text-xl font-bold text-gray-800 mb-4">Key Features</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-2xl mb-3">🔍</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Unified Vector Indexing</h4>
-                      <p className="text-sm text-gray-600">Pinecone vector database with multi-namespace architecture for secure data segregation</p>
-                    </div>
-
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center text-2xl mb-3">🤖</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Agent-Based RAG</h4>
-                      <p className="text-sm text-gray-600">Lightweight agentic workflows with 4 specialized agents for retrieval, synthesis, validation, and response</p>
-                    </div>
-
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center text-2xl mb-3">⚙️</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Microservices Architecture</h4>
-                      <p className="text-sm text-gray-600">Two FastAPI services: Ingestion (port 8001) and Query (port 8005) for independent scaling</p>
-                    </div>
-
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center text-2xl mb-3">🔐</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Role-Based Access Control</h4>
-                      <p className="text-sm text-gray-600">Four user roles (Admin, Data Owner, Business User, Auditor) with granular permissions</p>
-                    </div>
-
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-cyan-100 rounded-lg flex items-center justify-center text-2xl mb-3">📊</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Real-Time Analytics</h4>
-                      <p className="text-sm text-gray-600">Live dashboards tracking platform usage, use case metrics, and department adoption</p>
-                    </div>
-
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center text-2xl mb-3">📋</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Complete Audit Trails</h4>
-                      <p className="text-sm text-gray-600">Full source attribution with document metadata and retrieval context for compliance</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Access Control Details */}
-                <div>
-                  <h3 className="text-xl font-bold text-gray-800 mb-4">Access Control & User Roles</h3>
-                  <p className="text-gray-700 mb-4">
-                    The platform implements role-based access control (RBAC) to ensure that sensitive operations 
-                    like data ingestion are restricted to authorized personnel only.
-                  </p>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center text-2xl mb-3">👨‍💼</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Platform Admin</h4>
-                      <ul className="text-sm text-gray-600 space-y-1">
-                        <li>• Full platform access and configuration</li>
-                        <li>• Can ingest and delete data</li>
-                        <li>• Manages users and permissions</li>
-                        <li>• Access to all audit logs</li>
-                      </ul>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-2xl mb-3">👤</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Data Owner</h4>
-                      <ul className="text-sm text-gray-600 space-y-1">
-                        <li>• Can ingest data into platform</li>
-                        <li>• Query platform and run AI workflows</li>
-                        <li>• Export results from queries</li>
-                        <li>• No delete or admin privileges</li>
-                      </ul>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center text-2xl mb-3">👥</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Business User</h4>
-                      <ul className="text-sm text-gray-600 space-y-1">
-                        <li>• Query platform and view datasets</li>
-                        <li>• Run AI workflows and use cases</li>
-                        <li>• Export query results</li>
-                        <li>• Cannot ingest or modify data</li>
-                      </ul>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-5">
-                      <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center text-2xl mb-3">🔍</div>
-                      <h4 className="text-base font-bold text-gray-800 mb-2">Auditor</h4>
-                      <ul className="text-sm text-gray-600 space-y-1">
-                        <li>• Read-only access to platform</li>
-                        <li>• View datasets and query platform</li>
-                        <li>• Access to audit logs and governance</li>
-                        <li>• Cannot run AI workflows or ingest data</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Technology Stack */}
-                <div>
-                  <h3 className="text-xl font-bold text-gray-800 mb-4">Technology Stack</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div className="bg-white shadow-md rounded-xl p-4 border border-blue-200">
-                      <h4 className="font-bold text-blue-700 mb-2">Frontend</h4>
-                      <div className="text-xs text-gray-700 space-y-1">
-                        <div>• React 18</div>
-                        <div>• Tailwind CSS</div>
-                        <div>• React Router</div>
-                        <div>• Nivo Charts</div>
-                      </div>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-4 border border-green-200">
-                      <h4 className="font-bold text-green-700 mb-2">Backend</h4>
-                      <div className="text-xs text-gray-700 space-y-1">
-                        <div>• FastAPI</div>
-                        <div>• Python 3.11</div>
-                        <div>• Uvicorn</div>
-                        <div>• Pydantic</div>
-                      </div>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-4 border border-purple-200">
-                      <h4 className="font-bold text-purple-700 mb-2">AI/ML</h4>
-                      <div className="text-xs text-gray-700 space-y-1">
-                        <div>• OpenAI GPT-4</div>
-                        <div>• Pinecone Vector DB</div>
-                        <div>• Custom Agents</div>
-                        <div>• RAG Pipeline</div>
-                      </div>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-4 border border-orange-200">
-                      <h4 className="font-bold text-orange-700 mb-2">Infrastructure</h4>
-                      <div className="text-xs text-gray-700 space-y-1">
-                        <div>• AWS VPC</div>
-                        <div>• Load Balancer</div>
-                        <div>• CloudWatch</div>
-                        <div>• S3 Storage</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Business Units Tab */}
-            {activeTab === 'departments' && (
-              <div>
-                <div className="mb-6">
-                  <h3 className="text-2xl font-semibold text-gray-800 mb-2">Business Unit Adoption</h3>
-                  <p className="text-sm text-gray-600">
-                    Department-level use case distribution, user engagement, and maturity assessment
-                  </p>
-                </div>
-
-                <div className="bg-white shadow-lg rounded-xl overflow-hidden border border-gray-200">
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200">
-                      <thead className="bg-gradient-to-r from-gray-50 to-blue-50">
-                        <tr>
-                          <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Business Unit
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Development
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            UAT
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Production
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Total
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Users
-                          </th>
-                          <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Maturity
-                          </th>
-                          <th className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                            Monthly Cost
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-slate-200">
-                      {departmentData.map((dept, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50 transition-colors">
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="text-sm font-medium text-slate-900">{dept.department}</div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-blue-100 text-blue-700 text-sm font-semibold">
-                              {dept.development}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-orange-100 text-orange-700 text-sm font-semibold">
-                              {dept.uat}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-green-100 text-green-700 text-sm font-semibold">
-                              {dept.production}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="text-sm font-bold text-slate-900">
-                              {dept.development + dept.uat + dept.production}
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-center">
-                            <div className="text-sm text-slate-900">{dept.users}</div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-md border ${getMaturityColor(dept.maturity)}`}>
-                              {dept.maturity}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-right">
-                            <div className="text-sm font-semibold text-slate-900">
-                              ${dept.monthlyCost.toLocaleString()}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                </div>
-              </div>
-            )}
-
-            {/* Cost Analysis Tab */}
-            {activeTab === 'costs' && (
-              <div>
-                <div className="mb-6">
-                  <h3 className="text-2xl font-semibold text-gray-800 mb-2">Cost Analysis</h3>
-                  <p className="text-sm text-gray-600">
-                    Monthly cost breakdown and spending analysis across platform resources
-                  </p>
-                </div>
-
-                {/* Cost Summary Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-                  <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
-                        <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                      </div>
-                    </div>
-                    <div className="text-xs text-gray-600 mb-1">Monthly Cost</div>
-                    <div className="text-3xl font-bold text-gray-900">${metrics.monthlyCost.toLocaleString()}</div>
-                    <div className="text-xs text-gray-500 mt-2">Current month</div>
-                  </div>
-                  <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="w-10 h-10 bg-gradient-to-br from-green-500 to-green-600 rounded-lg flex items-center justify-center">
-                        <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                        </svg>
-                      </div>
-                    </div>
-                    <div className="text-xs text-gray-600 mb-1">Annual Projection</div>
-                    <div className="text-3xl font-bold text-gray-900">${(metrics.monthlyCost * 12).toLocaleString()}</div>
-                    <div className="text-xs text-gray-500 mt-2">Estimated yearly</div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Cost Breakdown Pie Chart */}
-                  <div className="bg-white shadow-lg rounded-xl p-6 border border-gray-200">
-                    <h4 className="text-lg font-semibold text-gray-800 mb-4">Cost Distribution</h4>
-                    <div style={{ height: '320px' }}>
-                      <ResponsivePie
-                        data={costPieData}
-                        margin={{ top: 40, right: 40, bottom: 80, left: 40 }}
-                        innerRadius={0.5}
-                        padAngle={2}
-                        cornerRadius={4}
-                        activeOuterRadiusOffset={8}
-                        colors={{ datum: 'data.color' }}
-                        borderWidth={1}
-                        borderColor={{ from: 'color', modifiers: [['darker', 0.2]] }}
-                        enableArcLinkLabels={false}
-                        arcLabelsSkipAngle={10}
-                        arcLabel={(d) => `$${(d.value / 1000).toFixed(1)}k`}
-                        arcLabelsTextColor="#ffffff"
-                        legends={[
-                          {
-                            anchor: 'bottom',
-                            direction: 'row',
-                            justify: false,
-                            translateX: 0,
-                            translateY: 56,
-                            itemsSpacing: 20,
-                            itemWidth: 100,
-                            itemHeight: 20,
-                            itemTextColor: '#64748b',
-                            itemDirection: 'left-to-right',
-                            itemOpacity: 1,
-                            symbolSize: 14,
-                            symbolShape: 'circle',
-                            effects: []
-                          }
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Cost Breakdown Table */}
-                  <div className="bg-white shadow-lg rounded-xl p-6 border border-gray-200">
-                    <h4 className="text-lg font-semibold text-gray-800 mb-4">Cost Details</h4>
-                    <div className="space-y-4">
-                      {costBreakdownData.map((item, idx) => (
-                        <div key={idx} className="border-b border-slate-100 pb-3 last:border-b-0">
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-medium text-slate-900">{item.category}</span>
-                            <span className="text-sm font-bold text-slate-900">${item.amount.toLocaleString()}</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <div className="w-full bg-slate-100 rounded-full h-2 mr-3">
-                              <div 
-                                className="bg-blue-500 h-2 rounded-full" 
-                                style={{ width: `${item.percentage}%` }}
-                              ></div>
-                            </div>
-                            <span className="text-xs text-slate-600 font-medium min-w-[45px] text-right">
-                              {item.percentage}%
-                            </span>
-                          </div>
+                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-10 h-10 bg-gradient-to-br from-teal-500 to-teal-600 rounded-lg flex items-center justify-center">
+                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                          </svg>
                         </div>
-                      ))}
+                      </div>
+                      <div className="text-xs text-gray-600 mb-1">Adoption Growth</div>
+                      <div className="text-3xl font-bold text-teal-600">+24%</div>
+                      <div className="text-xs text-gray-500 mt-2">Quarter over quarter</div>
                     </div>
                   </div>
                 </div>
 
-                {/* Environment Cost Segregation Section */}
-                <div className="mt-8">
-                  <h4 className="text-lg font-semibold text-gray-800 mb-4">Cost by Environment</h4>
-                  <p className="text-sm text-gray-600 mb-6">
-                    Monthly spending breakdown across development, UAT, and production environments
-                  </p>
-                  
+                {/* Cloud Infrastructure */}
+                <div>
+                  <div className="mb-6">
+                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Cloud Infrastructure</h3>
+                    <p className="text-sm text-gray-600">
+                      Real-time AWS infrastructure health and performance metrics
+                    </p>
+                  </div>
+
+                  {infraMetrics.loading ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <div className="bg-white shadow-lg rounded-xl p-5 border border-gray-200">
+                        <div className="text-sm text-gray-500">Loading metrics...</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      
+                      {/* System Health */}
+                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="w-10 h-10 bg-gradient-to-br from-green-500 to-green-600 rounded-lg flex items-center justify-center">
+                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                          </div>
+                          {infraMetrics.ecs_tasks.status === 'healthy' ? (
+                            <span className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded-full font-medium">Healthy</span>
+                          ) : (
+                            <span className="text-xs px-2 py-1 bg-red-100 text-red-700 rounded-full font-medium">Degraded</span>
+                          )}
+                        </div>
+                        <div className="text-xs text-gray-600 mb-1">System Health</div>
+                        <div className="text-3xl font-bold text-green-600">99.9%</div>
+                        <div className="text-xs text-gray-500 mt-2">
+                          {infraMetrics.ecs_tasks.total_running} containers • {infraMetrics.region || 'us-east-1'}
+                        </div>
+                      </div>
+
+                      {/* Platform Cost */}
+                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
+                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                          </div>
+                          <span className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">AWS</span>
+                        </div>
+                        <div className="text-xs text-gray-600 mb-1">Monthly Cost</div>
+                        <div className="text-3xl font-bold text-blue-600">
+                          ${(metrics.monthlyCost / 1000).toFixed(1)}k
+                        </div>
+                        <div className="text-xs text-gray-500 mt-2">
+                          Infrastructure + AI APIs
+                        </div>
+                      </div>
+
+                      {/* Auto-Scaling */}
+                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
+                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                            </svg>
+                          </div>
+                          {infraMetrics.auto_scaling.active ? (
+                            <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-700 rounded-full font-medium">Scaling</span>
+                          ) : (
+                            <span className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded-full font-medium">Stable</span>
+                          )}
+                        </div>
+                        <div className="text-xs text-gray-600 mb-1">Scaling Range</div>
+                        <div className="text-3xl font-bold text-orange-600">
+                          {infraMetrics.auto_scaling.min_tasks}-{infraMetrics.auto_scaling.max_tasks}x
+                        </div>
+                        <div className="text-xs text-gray-500 mt-2">
+                          ECS Fargate • Multi-AZ
+                        </div>
+                      </div>
+
+                    </div>
+                  )}
+                </div>
+
+                {/* Business Unit Adoption */}
+                <div>
+                  <div className="mb-6">
+                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Business Unit Adoption</h3>
+                    <p className="text-sm text-gray-600">
+                      Department-level use case distribution, user engagement, and maturity assessment
+                    </p>
+                  </div>
+
+                  <div className="bg-white shadow-lg rounded-xl overflow-hidden border border-gray-200">
+                    <div className="overflow-x-auto">
+                      <table className="w-full divide-y divide-gray-200">
+                        <thead className="bg-gradient-to-r from-gray-50 to-blue-50">
+                          <tr>
+                            <th className="px-3 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Business Unit
+                            </th>
+                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Dev
+                            </th>
+                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              UAT
+                            </th>
+                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Prod
+                            </th>
+                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Total
+                            </th>
+                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Users
+                            </th>
+                            <th className="px-3 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Maturity
+                            </th>
+                            <th className="px-3 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                              Cost
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-slate-200">
+                          {departmentData.map((dept, idx) => (
+                            <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="text-sm font-medium text-slate-900">{dept.department}</div>
+                              </td>
+                              <td className="px-2 py-3 whitespace-nowrap text-center">
+                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
+                                  {dept.development}
+                                </span>
+                              </td>
+                              <td className="px-2 py-3 whitespace-nowrap text-center">
+                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-orange-100 text-orange-700 text-xs font-semibold">
+                                  {dept.uat}
+                                </span>
+                              </td>
+                              <td className="px-2 py-3 whitespace-nowrap text-center">
+                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-green-100 text-green-700 text-xs font-semibold">
+                                  {dept.production}
+                                </span>
+                              </td>
+                              <td className="px-2 py-3 whitespace-nowrap text-center">
+                                <div className="text-sm font-bold text-slate-900">
+                                  {dept.development + dept.uat + dept.production}
+                                </div>
+                              </td>
+                              <td className="px-2 py-3 whitespace-nowrap text-center">
+                                <div className="text-sm text-slate-900">{dept.users}</div>
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-md border ${getMaturityColor(dept.maturity)}`}>
+                                  {dept.maturity}
+                                </span>
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap text-right">
+                                <div className="text-sm font-semibold text-slate-900">
+                                  ${dept.monthlyCost.toLocaleString()}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Cost Analysis */}
+                <div>
+                  <div className="mb-6">
+                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Cost Analysis</h3>
+                    <p className="text-sm text-gray-600">
+                      Platform cost distribution by category
+                    </p>
+                  </div>
+
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    {/* Environment Cost Pie Chart */}
+                    {/* Cost Breakdown Pie Chart */}
                     <div className="bg-white shadow-lg rounded-xl p-6 border border-gray-200">
-                      <h5 className="text-base font-semibold text-gray-800 mb-4">Environment Distribution</h5>
-                      <div style={{ height: '320px' }}>
+                      <h4 className="text-lg font-semibold text-gray-800 mb-4 flex items-center justify-between">
+                        Cost Distribution
+                        <span className="text-xs text-gray-500 font-normal">Click to drill down</span>
+                      </h4>
+                      <div style={{ height: '360px' }} className="cursor-pointer">
                         <ResponsivePie
-                          data={environmentCostPieData}
+                          data={costPieData}
                           margin={{ top: 40, right: 40, bottom: 80, left: 40 }}
                           innerRadius={0.5}
                           padAngle={2}
@@ -818,6 +764,7 @@ function Dashboard() {
                           arcLabelsSkipAngle={10}
                           arcLabel={(d) => `$${(d.value / 1000).toFixed(1)}k`}
                           arcLabelsTextColor="#ffffff"
+                          onClick={handleCostPieClick}
                           legends={[
                             {
                               anchor: 'bottom',
@@ -840,46 +787,52 @@ function Dashboard() {
                       </div>
                     </div>
 
-                    {/* Environment Cost Details */}
+                    {/* Environment Cost Pie Chart */}
                     <div className="bg-white shadow-lg rounded-xl p-6 border border-gray-200">
-                      <h5 className="text-base font-semibold text-gray-800 mb-4">Environment Breakdown</h5>
-                      <div className="space-y-5">
-                        {environmentCostData.map((item, idx) => (
-                          <div key={idx} className="border-b border-slate-100 pb-4 last:border-b-0">
-                            <div className="flex items-center justify-between mb-3">
-                              <div className="flex items-center">
-                                <div 
-                                  className="w-4 h-4 rounded mr-3" 
-                                  style={{ backgroundColor: item.color }}
-                                ></div>
-                                <span className="text-sm font-medium text-slate-900">{item.environment}</span>
-                              </div>
-                              <span className="text-sm font-bold text-slate-900">${item.amount.toLocaleString()}</span>
-                            </div>
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="w-full bg-slate-100 rounded-full h-2 mr-3">
-                                <div 
-                                  className="h-2 rounded-full" 
-                                  style={{ 
-                                    width: `${item.percentage}%`,
-                                    backgroundColor: item.color 
-                                  }}
-                                ></div>
-                              </div>
-                              <span className="text-xs text-slate-600 font-medium min-w-[45px] text-right">
-                                {item.percentage}%
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between text-xs text-slate-600 mt-2">
-                              <span>{item.useCases} use cases</span>
-                              <span>${(item.amount / item.useCases).toFixed(0)} per use case</span>
-                            </div>
-                          </div>
-                        ))}
+                      <h4 className="text-lg font-semibold text-gray-800 mb-4 flex items-center justify-between">
+                        Cost by Environment
+                        <span className="text-xs text-gray-500 font-normal">Click to drill down</span>
+                      </h4>
+                      <div style={{ height: '360px' }} className="cursor-pointer">
+                        <ResponsivePie
+                          data={environmentCostPieData}
+                          margin={{ top: 40, right: 40, bottom: 80, left: 40 }}
+                          innerRadius={0.5}
+                          padAngle={2}
+                          cornerRadius={4}
+                          activeOuterRadiusOffset={8}
+                          colors={{ datum: 'data.color' }}
+                          borderWidth={1}
+                          borderColor={{ from: 'color', modifiers: [['darker', 0.2]] }}
+                          enableArcLinkLabels={false}
+                          arcLabelsSkipAngle={10}
+                          arcLabel={(d) => `$${(d.value / 1000).toFixed(1)}k`}
+                          arcLabelsTextColor="#ffffff"
+                          onClick={handleEnvironmentPieClick}
+                          legends={[
+                            {
+                              anchor: 'bottom',
+                              direction: 'row',
+                              justify: false,
+                              translateX: 0,
+                              translateY: 56,
+                              itemsSpacing: 20,
+                              itemWidth: 100,
+                              itemHeight: 20,
+                              itemTextColor: '#64748b',
+                              itemDirection: 'left-to-right',
+                              itemOpacity: 1,
+                              symbolSize: 14,
+                              symbolShape: 'circle',
+                              effects: []
+                            }
+                          ]}
+                        />
                       </div>
                     </div>
                   </div>
                 </div>
+
               </div>
             )}
 
@@ -1169,6 +1122,103 @@ function Dashboard() {
         </div>
 
       </div>
+
+      {/* Drill-Down Modal */}
+      {drillDownModal.isOpen && (
+        <div className="fixed inset-0 z-50 overflow-y-auto" onClick={closeDrillDownModal}>
+          <div className="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+            {/* Background overlay */}
+            <div className="fixed inset-0 transition-opacity bg-gray-900 bg-opacity-75" aria-hidden="true"></div>
+
+            {/* Modal panel */}
+            <div 
+              className="inline-block w-full max-w-2xl p-6 my-8 overflow-hidden text-left align-middle transition-all transform bg-white shadow-2xl rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between mb-6 pb-4 border-b border-gray-200">
+                <h3 className="text-2xl font-bold text-gray-900">{drillDownModal.title}</h3>
+                <button
+                  onClick={closeDrillDownModal}
+                  className="text-gray-400 hover:text-gray-600 transition-colors"
+                >
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Content */}
+              <div className="space-y-3 max-h-96 overflow-y-auto">
+                {drillDownModal.type === 'cost' && drillDownModal.data && (
+                  <div className="space-y-3">
+                    {drillDownModal.data.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
+                        <div className="flex-1">
+                          <div className="font-semibold text-gray-900">{item.name}</div>
+                          <div className="text-sm text-gray-600 mt-1">{item.description}</div>
+                        </div>
+                        <div className="text-right ml-4">
+                          <div className="text-lg font-bold text-blue-600">${item.cost.toLocaleString()}</div>
+                          <div className="text-xs text-gray-500">per month</div>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between p-4 bg-blue-50 rounded-lg border-2 border-blue-200 mt-4">
+                      <div className="font-bold text-gray-900">Total</div>
+                      <div className="text-xl font-bold text-blue-700">
+                        ${drillDownModal.data.reduce((sum, item) => sum + item.cost, 0).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {drillDownModal.type === 'environment' && drillDownModal.data && (
+                  <div className="space-y-3">
+                    {drillDownModal.data.map((item, idx) => (
+                      <div key={idx} className="flex items-start justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
+                        <div className="flex-1">
+                          <div className="font-semibold text-gray-900">{item.name}</div>
+                          <div className="text-sm text-gray-600 mt-2 space-y-1">
+                            <div>Users: <span className="font-medium text-gray-900">{item.users}</span></div>
+                            <div>Use Cases: <span className="font-medium text-gray-900">{item.useCases}</span></div>
+                          </div>
+                        </div>
+                        <div className="text-right ml-4">
+                          <div className="text-lg font-bold text-blue-600">${item.cost.toLocaleString()}</div>
+                          <div className="text-xs text-gray-500">monthly</div>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between p-4 bg-blue-50 rounded-lg border-2 border-blue-200 mt-4">
+                      <div>
+                        <div className="font-bold text-gray-900">Total</div>
+                        <div className="text-xs text-gray-600 mt-1">
+                          {drillDownModal.data.reduce((sum, item) => sum + item.useCases, 0)} use cases • 
+                          {' '}{drillDownModal.data.reduce((sum, item) => sum + item.users, 0)} users
+                        </div>
+                      </div>
+                      <div className="text-xl font-bold text-blue-700">
+                        ${drillDownModal.data.reduce((sum, item) => sum + item.cost, 0).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="mt-6 pt-4 border-t border-gray-200">
+                <button
+                  onClick={closeDrillDownModal}
+                  className="w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white font-semibold rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

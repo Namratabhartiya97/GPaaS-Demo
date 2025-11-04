@@ -240,6 +240,12 @@ async def fetch_research_papers(keywords: List[str], categories: List[str]) -> L
 app = FastAPI(title="GPaaS Ingestion Service (Updated SEC Downloader)")
 
 
+@app.get("/health")
+async def health():
+    """Health check endpoint."""
+    return {"status": "healthy", "service": "ingestion"}
+
+
 @app.post("/ingest", response_model=IngestResponse)
 async def ingest(req: IngestRequest) -> IngestResponse:
     """Ingest SEC or Research data into Pinecone."""

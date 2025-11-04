@@ -7,15 +7,29 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api/query': {
+      '/datasets': {
         target: 'http://localhost:8005',
         changeOrigin: true,
-        rewrite: path => path.replace(/^\/api\/query/, ''),
       },
-      '/api/ingest': {
+      '/workflows': {
+        target: 'http://localhost:8005',
+        changeOrigin: true,
+      },
+      '/summarize': {
+        target: 'http://localhost:8005',
+        changeOrigin: true,
+      },
+      '/generate_sql': {
+        target: 'http://localhost:8005',
+        changeOrigin: true,
+      },
+      '/infrastructure': {
+        target: 'http://localhost:8005',
+        changeOrigin: true,
+      },
+      '/ingest': {
         target: 'http://localhost:8001',
         changeOrigin: true,
-        rewrite: path => path.replace(/^\/api\/ingest/, ''),
       },
     },
   },

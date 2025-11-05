@@ -40,6 +40,7 @@ def get_datasets() -> List[Dict[str, Any]]:
         {
             "id": "sec_filings_nvda",
             "title": "SEC Filings - NVIDIA Corp.",
+            "company_name": "NVIDIA Corp.",
             "category": "Financial Reports",
             "vector_db": "Pinecone",
             "namespace": "sec_filings_nvda",
@@ -74,6 +75,7 @@ def get_datasets() -> List[Dict[str, Any]]:
         {
             "id": "sec_filings_tsla",
             "title": "SEC Filings - Tesla Inc.",
+            "company_name": "Tesla Inc.",
             "category": "Financial Reports",
             "vector_db": "Pinecone",
             "namespace": "sec_filings_tsla",
@@ -108,6 +110,7 @@ def get_datasets() -> List[Dict[str, Any]]:
         {
             "id": "sec_filings_aapl",
             "title": "SEC Filings - Apple Inc.",
+            "company_name": "Apple Inc.",
             "category": "Financial Reports",
             "vector_db": "Pinecone",
             "namespace": "sec_filings_aapl",
@@ -154,6 +157,7 @@ def get_datasets() -> List[Dict[str, Any]]:
         {
             "id": "sec_filings_msft",
             "title": "SEC Filings - Microsoft Corp.",
+            "company_name": "Microsoft Corp.",
             "category": "Financial Reports",
             "vector_db": "Pinecone",
             "namespace": "sec_filings_msft",
@@ -189,6 +193,7 @@ def get_datasets() -> List[Dict[str, Any]]:
         {
             "id": "sec_filings_goog",
             "title": "SEC Filings - Alphabet Inc.",
+            "company_name": "Alphabet Inc.",
             "category": "Financial Reports",
             "vector_db": "Pinecone",
             "namespace": "sec_filings_goog",

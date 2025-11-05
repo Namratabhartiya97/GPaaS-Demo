@@ -68,28 +68,55 @@ def _get_pinecone_client():
         return None
 
 
-def _retrieve_document_by_id(dataset_id: str, doc_id: str) -> str | None:
-    """Retrieve a document's full content from Pinecone by document ID."""
+def _retrieve_document_by_id(dataset_id: str, doc_id: str) -> tuple[str | None, dict | None]:
+    """Retrieve a document's full content and metadata from Pinecone by document ID.
+    
+    Returns:
+        tuple: (document_text, metadata_dict) where metadata includes namespace, ticker, form_type, etc.
+    """
     pc = _get_pinecone_client()
     if not pc:
-        return None
+        print("❌ Pinecone client not available")
+        return None, None
     
     try:
         # Import datasets to get namespace mapping
         from . import datasets as ds
         
+        # If dataset_id is None or 'auto', search across all datasets
+        if dataset_id is None or dataset_id == 'auto':
+            print(f"🔍 Auto-detecting dataset for document: {doc_id}")
+            all_datasets = ds.get_datasets()
+            print(f"   Found {len(all_datasets)} datasets to search")
+            
+            for dataset in all_datasets:
+                print(f"   Searching in dataset: {dataset['id']} (namespace: {dataset.get('namespace', 'N/A')})")
+                result_text, result_meta = _retrieve_document_by_id(dataset['id'], doc_id)
+                if result_text:
+                    print(f"   ✅ Found document in dataset: {dataset['id']}")
+                    return result_text, result_meta
+                else:
+                    print(f"   ❌ Not found in dataset: {dataset['id']}")
+            
+            print(f"❌ Document {doc_id} not found in any dataset")
+            return None, None
+        
         dataset = ds.get_dataset(dataset_id)
         if not dataset:
-            return None
+            print(f"❌ Dataset {dataset_id} not found")
+            return None, None
         
         namespace = dataset.get('namespace')
         if not namespace:
-            return None
+            print(f"❌ No namespace found for dataset {dataset_id}")
+            return None, None
+        
+        print(f"🔍 Fetching document {doc_id} from namespace {namespace}")
         
         index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         index = pc.Index(index_name)
         
-        # Fetch the specific document by ID
+        # Try to fetch the document by exact ID first
         result = index.fetch(ids=[doc_id], namespace=namespace)
         
         if doc_id in result.vectors:
@@ -100,13 +127,110 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str) -> str | None:
                        metadata.get('content', 
                        metadata.get('chunk_text',
                        metadata.get('title', ''))))
-                return text
+                if text:
+                    print(f"✅ Retrieved document {doc_id} ({len(text)} chars)")
+                    # Return text and enhanced metadata
+                    doc_metadata = {
+                        'namespace': namespace,
+                        'dataset_id': dataset_id,
+                        'dataset_title': dataset.get('title', ''),
+                        'ticker': metadata.get('ticker', ''),
+                        'form_type': metadata.get('form_type', ''),
+                        'document_title': metadata.get('document_title', ''),
+                    }
+                    return text, doc_metadata
+                else:
+                    print(f"❌ Document {doc_id} found but no text content in metadata")
+        else:
+            print(f"❌ Document {doc_id} not found in namespace {namespace} by exact ID")
+            
+            # Try searching by partial match - extract filename and hash
+            # User might enter: data\MSFT\...\full-submission.txt_8c20e2c9
+            # But stored ID could be: C:\Users\...\full-submission.txt_8c20e2c9_0
+            
+            # Strategy 1: Try with just the hash portion
+            import re
+            # Extract hash pattern (8 hex characters at the end)
+            hash_match = re.search(r'_([a-f0-9]{8})(?:_\d+)?$', doc_id)
+            if hash_match:
+                content_hash = hash_match.group(1)
+                print(f"🔍 Extracted content hash: {content_hash}")
+                print(f"🔍 Querying all vectors in namespace to find matching hash...")
+                
+                # Use Pinecone query to search for vectors with matching metadata
+                # This is more efficient than trying all possible IDs
+                try:
+                    # Query with empty vector to get all results (limited)
+                    query_result = index.query(
+                        vector=[0.0] * 1536,  # Dummy vector
+                        namespace=namespace,
+                        top_k=100,
+                        include_metadata=True
+                    )
+                    
+                    # Search through results for matching hash
+                    for match in query_result.matches:
+                        if content_hash in match.id:
+                            print(f"✅ Found matching document: {match.id}")
+                            if match.metadata:
+                                text = match.metadata.get('text',
+                                       match.metadata.get('content',
+                                       match.metadata.get('chunk_text',
+                                       match.metadata.get('title', ''))))
+                                if text:
+                                    print(f"✅ Retrieved document {match.id} ({len(text)} chars)")
+                                    # Return text and enhanced metadata
+                                    doc_metadata = {
+                                        'namespace': namespace,
+                                        'dataset_id': dataset_id,
+                                        'dataset_title': dataset.get('title', ''),
+                                        'ticker': match.metadata.get('ticker', ''),
+                                        'form_type': match.metadata.get('form_type', ''),
+                                        'document_title': match.metadata.get('document_title', ''),
+                                    }
+                                    return text, doc_metadata
+                except Exception as query_error:
+                    print(f"⚠️ Query search failed: {query_error}")
+            
+            # Strategy 2: Extract filename and hash, try sequential chunk indices
+            match = re.search(r'([^/\\]+_[a-f0-9]{8})(?:_\d+)?$', doc_id)
+            if match:
+                base_id = match.group(1)
+                print(f"🔍 Trying partial match with base ID: {base_id}")
+                
+                # Try with chunk index 0 first (most common for full document)
+                for chunk_idx in range(10):  # Try first 10 chunks
+                    try_id = f"{base_id}_{chunk_idx}"
+                    print(f"   Trying: {try_id}")
+                    result = index.fetch(ids=[try_id], namespace=namespace)
+                    
+                    if try_id in result.vectors:
+                        metadata = result.vectors[try_id].metadata
+                        if metadata:
+                            text = metadata.get('text',
+                                   metadata.get('content',
+                                   metadata.get('chunk_text',
+                                   metadata.get('title', ''))))
+                            if text:
+                                print(f"✅ Retrieved document {try_id} ({len(text)} chars)")
+                                # Return text and enhanced metadata
+                                doc_metadata = {
+                                    'namespace': namespace,
+                                    'dataset_id': dataset_id,
+                                    'dataset_title': dataset.get('title', ''),
+                                    'ticker': metadata.get('ticker', ''),
+                                    'form_type': metadata.get('form_type', ''),
+                                    'document_title': metadata.get('document_title', ''),
+                                }
+                                return text, doc_metadata
         
-        return None
+        return None, None
         
     except Exception as e:
-        print(f"Error retrieving document {doc_id}: {e}")
-        return None
+        print(f"❌ Error retrieving document {doc_id}: {e}")
+        import traceback
+        traceback.print_exc()
+        return None, None
 
 
 def embed_texts(texts: Sequence[str]) -> List[List[float]]:
@@ -179,14 +303,27 @@ def generate_rag_answer(question: str, contexts: Sequence[str]) -> str:
 def summarize_document(dataset_id: str, doc_id: str) -> str:
     """Summarise a document by its ID using real document retrieval and LLM."""
     
-    # Retrieve the actual document content from Pinecone
-    document_text = _retrieve_document_by_id(dataset_id, doc_id)
+    # Retrieve the actual document content and metadata from Pinecone
+    document_text, doc_metadata = _retrieve_document_by_id(dataset_id, doc_id)
     
     if not document_text:
         return (
             f"Error: Could not retrieve document {doc_id} from dataset {dataset_id}. "
             "The document may not exist in the vector database or the database may be unavailable."
         )
+    
+    # Build document context header
+    context_header = "Document Information:\n"
+    if doc_metadata:
+        if doc_metadata.get('ticker'):
+            context_header += f"Company: {doc_metadata['ticker']}\n"
+        if doc_metadata.get('form_type'):
+            context_header += f"SEC Filing Type: {doc_metadata['form_type']}\n"
+        if doc_metadata.get('namespace'):
+            context_header += f"Namespace: {doc_metadata['namespace']}\n"
+        if doc_metadata.get('dataset_title'):
+            context_header += f"Dataset: {doc_metadata['dataset_title']}\n"
+    context_header += "\n"
     
     # Truncate document if too long (to avoid token limits)
     max_chars = 4000  # Roughly 1000 tokens
@@ -196,7 +333,7 @@ def summarize_document(dataset_id: str, doc_id: str) -> str:
     # Generate summary using LLM
     prompt = f"""Please provide a concise summary of the following document content in bullet points:
 
-Document Content:
+{context_header}Document Content:
 {document_text}
 
 Please format your response as bullet points highlighting the key information, main topics, and important details."""
@@ -211,7 +348,9 @@ Please format your response as bullet points highlighting the key information, m
                 max_tokens=500,
                 temperature=0.3
             )
-            return response.choices[0].message.content.strip()
+            summary_text = response.choices[0].message.content.strip()
+            # Prepend document info to the summary
+            return f"{context_header}{summary_text}"
         except Exception as e:
             print(f"OpenAI API error: {e}")
     
@@ -234,14 +373,17 @@ Please format your response as bullet points highlighting the key information, m
             )
             
             response_body = json.loads(response["body"].read())
-            return response_body["content"][0]["text"].strip()
+            summary_text = response_body["content"][0]["text"].strip()
+            # Prepend document info to the summary
+            return f"{context_header}{summary_text}"
             
         except Exception as e:
             print(f"Bedrock API error: {e}")
     
     # If both APIs fail, return a basic summary based on the retrieved content
     return (
-        f"• Document {doc_id} retrieved from dataset {dataset_id}\n"
+        f"{context_header}"
+        f"• Document {doc_id} retrieved successfully\n"
         f"• Content length: {len(document_text)} characters\n"
         f"• Preview: {document_text[:200]}...\n"
         "Note: Unable to generate AI summary due to API limitations. The document content was successfully retrieved from the vector database."

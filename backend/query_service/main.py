@@ -24,6 +24,9 @@ Key endpoints:
 from __future__ import annotations
 
 import os
+import csv
+import io
+import json
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta
 
@@ -40,6 +43,7 @@ except ImportError:
     AWS_AVAILABLE = False
 
 from fastapi import Body, FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
 
@@ -63,6 +67,7 @@ except ImportError:
 class DatasetInfo(BaseModel):
     id: str
     title: str
+    company_name: Optional[str] = None
     category: str
     vector_db: str
     namespace: str
@@ -457,9 +462,13 @@ def get_real_pinecone_namespaces():
     if not real_stats or not real_stats.get('namespaces'):
         return []
     
+    # Get static dataset definitions to merge company names and other metadata
+    from backend.common import datasets as ds
+    static_datasets = {d['id']: d for d in ds.get_datasets()}
+    
     datasets = []
     for namespace, stats in real_stats['namespaces'].items():
-        # Create a clean dataset from the namespace
+        # Start with dynamic Pinecone data
         dataset = {
             "id": namespace,
             "title": _format_namespace_title(namespace),
@@ -472,6 +481,14 @@ def get_real_pinecone_namespaces():
             "pinecone_connected": True,
             "workflows": _get_default_workflows_for_namespace(namespace)
         }
+        
+        # Merge with static dataset if it exists (to get company_name, etc.)
+        if namespace in static_datasets:
+            static_data = static_datasets[namespace]
+            dataset['title'] = static_data.get('title', dataset['title'])
+            dataset['company_name'] = static_data.get('company_name')
+            dataset['category'] = static_data.get('category', dataset['category'])
+        
         datasets.append(dataset)
     
     return datasets
@@ -901,3 +918,175 @@ def get_dataset_documents(dataset_id: str) -> NamespaceDocsResponse:
     except Exception as e:
         print(f"Error querying Pinecone for documents: {e}")
         raise HTTPException(status_code=500, detail=f"Error querying documents: {str(e)}")
+
+
+class ExportRequest(BaseModel):
+    """Request body for exporting results"""
+    format: str  # 'csv', 'json', or 'txt'
+    data: Dict[str, Any]  # The result data to export
+    filename: Optional[str] = None
+
+
+@app.post("/export")
+async def export_results(request: ExportRequest):
+    """
+    Export query results in various formats (CSV, JSON, TXT).
+    Supports exporting workflow results, tool outputs, and summaries.
+    """
+    export_format = request.format.lower()
+    data = request.data
+    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    
+    # Generate filename
+    if request.filename:
+        base_filename = request.filename
+    else:
+        base_filename = f"gpaas_export_{timestamp}"
+    
+    try:
+        if export_format == "json":
+            # Export as JSON
+            json_str = json.dumps(data, indent=2, ensure_ascii=False)
+            filename = f"{base_filename}.json"
+            
+            return StreamingResponse(
+                io.BytesIO(json_str.encode('utf-8')),
+                media_type="application/json",
+                headers={
+                    "Content-Disposition": f"attachment; filename={filename}"
+                }
+            )
+        
+        elif export_format == "csv":
+            # Export as CSV
+            output = io.StringIO()
+            
+            # Determine structure based on data type
+            if "answer" in data and "sources" in data:
+                # Workflow result export
+                writer = csv.writer(output)
+                writer.writerow(["Export Type", "GPaaS Workflow Result"])
+                writer.writerow(["Timestamp", timestamp])
+                writer.writerow(["Question", data.get("question", "N/A")])
+                writer.writerow([])
+                writer.writerow(["Answer"])
+                writer.writerow([data.get("answer", "")])
+                writer.writerow([])
+                writer.writerow(["Sources"])
+                writer.writerow(["Document ID", "Chunk ID", "Score", "Snippet"])
+                
+                for source in data.get("sources", []):
+                    writer.writerow([
+                        source.get("document_id", ""),
+                        source.get("chunk_id", ""),
+                        source.get("score", ""),
+                        source.get("snippet", "")
+                    ])
+            
+            elif "summary" in data:
+                # Summary export
+                writer = csv.writer(output)
+                writer.writerow(["Export Type", "Document Summary"])
+                writer.writerow(["Timestamp", timestamp])
+                writer.writerow(["Dataset", data.get("dataset_id", "N/A")])
+                writer.writerow(["Document ID", data.get("doc_id", "N/A")])
+                writer.writerow([])
+                writer.writerow(["Summary"])
+                writer.writerow([data.get("summary", "")])
+            
+            elif "sql" in data:
+                # SQL export
+                writer = csv.writer(output)
+                writer.writerow(["Export Type", "Generated SQL"])
+                writer.writerow(["Timestamp", timestamp])
+                writer.writerow(["Query", data.get("query", "N/A")])
+                writer.writerow([])
+                writer.writerow(["Generated SQL"])
+                writer.writerow([data.get("sql", "")])
+            
+            else:
+                # Generic key-value export
+                writer = csv.writer(output)
+                writer.writerow(["Key", "Value"])
+                for key, value in data.items():
+                    if isinstance(value, (list, dict)):
+                        value = json.dumps(value)
+                    writer.writerow([key, value])
+            
+            csv_data = output.getvalue()
+            filename = f"{base_filename}.csv"
+            
+            return StreamingResponse(
+                io.BytesIO(csv_data.encode('utf-8')),
+                media_type="text/csv",
+                headers={
+                    "Content-Disposition": f"attachment; filename={filename}"
+                }
+            )
+        
+        elif export_format == "txt":
+            # Export as plain text
+            output = io.StringIO()
+            output.write("=" * 80 + "\n")
+            output.write("GPaaS Platform Export\n")
+            output.write(f"Generated: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n")
+            output.write("=" * 80 + "\n\n")
+            
+            if "answer" in data and "sources" in data:
+                # Workflow result
+                output.write(f"QUESTION:\n{data.get('question', 'N/A')}\n\n")
+                output.write(f"ANSWER:\n{data.get('answer', '')}\n\n")
+                output.write("=" * 80 + "\n")
+                output.write("SOURCES:\n")
+                output.write("=" * 80 + "\n\n")
+                
+                for i, source in enumerate(data.get("sources", []), 1):
+                    output.write(f"Source {i}:\n")
+                    output.write(f"  Document ID: {source.get('document_id', 'N/A')}\n")
+                    output.write(f"  Chunk ID: {source.get('chunk_id', 'N/A')}\n")
+                    output.write(f"  Relevance Score: {source.get('score', 'N/A')}\n")
+                    output.write(f"  Snippet: {source.get('snippet', '')}\n\n")
+            
+            elif "summary" in data:
+                # Summary
+                output.write(f"DATASET: {data.get('dataset_id', 'N/A')}\n")
+                output.write(f"DOCUMENT ID: {data.get('doc_id', 'N/A')}\n\n")
+                output.write(f"SUMMARY:\n{data.get('summary', '')}\n")
+            
+            elif "sql" in data:
+                # SQL
+                output.write(f"NATURAL LANGUAGE QUERY:\n{data.get('query', 'N/A')}\n\n")
+                output.write(f"GENERATED SQL:\n{data.get('sql', '')}\n")
+            
+            else:
+                # Generic output
+                for key, value in data.items():
+                    output.write(f"{key.upper()}:\n")
+                    if isinstance(value, (list, dict)):
+                        output.write(json.dumps(value, indent=2))
+                    else:
+                        output.write(str(value))
+                    output.write("\n\n")
+            
+            output.write("=" * 80 + "\n")
+            output.write("End of Export\n")
+            output.write("=" * 80 + "\n")
+            
+            txt_data = output.getvalue()
+            filename = f"{base_filename}.txt"
+            
+            return StreamingResponse(
+                io.BytesIO(txt_data.encode('utf-8')),
+                media_type="text/plain",
+                headers={
+                    "Content-Disposition": f"attachment; filename={filename}"
+                }
+            )
+        
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported export format: {export_format}")
+    
+    except Exception as e:
+        print(f"Export error: {e}")
+        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}")
+

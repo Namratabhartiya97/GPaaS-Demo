@@ -3,10 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { ResponsiveBar } from '@nivo/bar';
 import { ResponsivePie } from '@nivo/pie';
+import PageHeader from '../components/PageHeader';
 
 function Dashboard() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('about');
   const [loading, setLoading] = useState(true);
 
   // Modal state for drill-down
@@ -446,116 +446,89 @@ function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 overflow-x-hidden">
       <div className="max-w-[1400px] mx-auto w-full">
         
         {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold text-blue-600 mb-2">Dashboard</h1>
-          <p className="text-gray-600 text-lg">Platform adoption, use case analytics, and cost metrics</p>
-        </div>
+        <PageHeader 
+          title="Dashboard"
+          description="Platform adoption, use case analytics, and cost metrics"
+        />
 
-        {/* Tabs */}
-        <div className="bg-white/80 backdrop-blur-sm shadow-xl rounded-2xl border border-white/20 overflow-hidden">
-          <div className="flex border-b border-gray-200/50">
-            <button
-              onClick={() => setActiveTab('about')}
-              className={`px-6 py-3 font-semibold text-sm transition-all ${
-                activeTab === 'about'
-                  ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50/50'
-              }`}
-            >
-              Platform Overview
-            </button>
-            <button
-              onClick={() => setActiveTab('governance')}
-              className={`px-6 py-3 font-semibold text-sm transition-all ${
-                activeTab === 'governance'
-                  ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50/50'
-              }`}
-            >
-              Governance
-            </button>
-          </div>
-
-          {/* Tab Content */}
-          <div className="p-8">
+        <div className="px-4 sm:px-6 lg:px-8 pb-6">
+        {/* Platform Overview - No Tabs */}
+        <div className="bg-white shadow-md rounded-xl border-2 border-blue-100 p-8">
+          <div className="space-y-8">
             
-            {/* Platform Overview Tab (renamed from About Platform) */}
-            {activeTab === 'about' && (
-              <div className="space-y-8">
-                
-                {/* Key Metrics Section */}
-                <div>
-                  <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Business Performance</h3>
-                    <p className="text-sm text-gray-600">
-                      Key performance indicators tracking platform value, adoption, and ROI
-                    </p>
-                  </div>
+            {/* Key Metrics Section */}
+            <div>
+              <div className="mb-6">
+                <h3 className="text-2xl font-semibold text-blue-900 mb-2">Business Performance</h3>
+                <p className="text-sm text-gray-600">
+                  Key performance indicators tracking platform value, adoption, and ROI
+                </p>
+              </div>
 
-                  {/* KPI Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+              {/* KPI Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                           </svg>
                         </div>
                       </div>
                       <div className="text-xs text-gray-600 mb-1">Total Use Cases</div>
-                      <div className="text-3xl font-bold text-gray-900">{metrics.totalUseCases}</div>
+                      <div className="text-3xl font-bold text-blue-900">{metrics.totalUseCases}</div>
                       <div className="text-xs text-gray-500 mt-2">Across {metrics.businessUnits} business units</div>
                     </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg flex items-center justify-center">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                           </svg>
                         </div>
                       </div>
                       <div className="text-xs text-gray-600 mb-1">Active Users</div>
-                      <div className="text-3xl font-bold text-gray-900">{metrics.totalUsers}</div>
+                      <div className="text-3xl font-bold text-blue-900">{metrics.totalUsers}</div>
                       <div className="text-xs text-gray-500 mt-2">Monthly active users</div>
                     </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-green-500 to-green-600 rounded-lg flex items-center justify-center">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                           </svg>
                         </div>
                       </div>
                       <div className="text-xs text-gray-600 mb-1">Production Use Cases</div>
-                      <div className="text-3xl font-bold text-green-600">{metrics.productionCount}</div>
+                      <div className="text-3xl font-bold text-blue-900">{metrics.productionCount}</div>
                       <div className="text-xs text-gray-500 mt-2">
                       </div>
                     </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                           </svg>
                         </div>
                       </div>
                       <div className="text-xs text-gray-600 mb-1">Platform Cost</div>
-                      <div className="text-3xl font-bold text-gray-900">${(metrics.monthlyCost * 12 / 1000).toFixed(0)}k</div>
+                      <div className="text-3xl font-bold text-blue-900">${(metrics.monthlyCost * 12 / 1000).toFixed(0)}k</div>
                     </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                       <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-teal-500 to-teal-600 rounded-lg flex items-center justify-center">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
                           </svg>
                         </div>
                       </div>
                       <div className="text-xs text-gray-600 mb-1">Adoption Growth</div>
-                      <div className="text-3xl font-bold text-teal-600">+24%</div>
+                      <div className="text-3xl font-bold text-blue-900">+24%</div>
                       <div className="text-xs text-gray-500 mt-2">Quarter over quarter</div>
                     </div>
                   </div>
@@ -564,7 +537,7 @@ function Dashboard() {
                 {/* Cloud Infrastructure */}
                 <div>
                   <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Cloud Infrastructure</h3>
+                    <h3 className="text-2xl font-semibold text-blue-900 mb-2">Cloud Infrastructure</h3>
                     <p className="text-sm text-gray-600">
                       Real-time AWS infrastructure health and performance metrics
                     </p>
@@ -572,7 +545,7 @@ function Dashboard() {
 
                   {infraMetrics.loading ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      <div className="bg-white shadow-lg rounded-xl p-5 border border-gray-200">
+                      <div className="bg-white shadow-lg rounded-xl p-5 border-2 border-blue-100">
                         <div className="text-sm text-gray-500">Loading metrics...</div>
                       </div>
                     </div>
@@ -580,7 +553,7 @@ function Dashboard() {
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                       
                       {/* System Health */}
-                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                         <div className="flex items-center justify-between mb-3">
                           <div className="w-10 h-10 bg-gradient-to-br from-green-500 to-green-600 rounded-lg flex items-center justify-center">
                             <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -601,7 +574,7 @@ function Dashboard() {
                       </div>
 
                       {/* Platform Cost */}
-                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                         <div className="flex items-center justify-between mb-3">
                           <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
                             <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -620,7 +593,7 @@ function Dashboard() {
                       </div>
 
                       {/* Auto-Scaling */}
-                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border border-gray-200 transition-all duration-300 hover:-translate-y-1">
+                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
                         <div className="flex items-center justify-between mb-3">
                           <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
                             <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -649,13 +622,13 @@ function Dashboard() {
                 {/* Business Unit Adoption */}
                 <div>
                   <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Business Unit Adoption</h3>
+                    <h3 className="text-2xl font-semibold text-blue-900 mb-2">Business Unit Adoption</h3>
                     <p className="text-sm text-gray-600">
                       Department-level use case distribution, user engagement, and maturity assessment
                     </p>
                   </div>
 
-                  <div className="bg-white shadow-lg rounded-xl overflow-hidden border border-gray-200">
+                  <div className="bg-white shadow-lg rounded-xl overflow-hidden border-2 border-blue-100">
                     <div className="overflow-x-auto">
                       <table className="w-full divide-y divide-gray-200">
                         <thead className="bg-gradient-to-r from-gray-50 to-blue-50">
@@ -736,7 +709,7 @@ function Dashboard() {
                 {/* Cost Analysis */}
                 <div>
                   <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-gray-800 mb-2">Cost Analysis</h3>
+                    <h3 className="text-2xl font-semibold text-blue-900 mb-2">Cost Analysis</h3>
                     <p className="text-sm text-gray-600">
                       Platform cost distribution by category
                     </p>
@@ -744,7 +717,7 @@ function Dashboard() {
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {/* Cost Breakdown Pie Chart */}
-                    <div className="bg-white shadow-lg rounded-xl p-6 border border-gray-200">
+                    <div className="bg-white shadow-lg rounded-xl p-6 border-2 border-blue-100">
                       <h4 className="text-lg font-semibold text-gray-800 mb-4 flex items-center justify-between">
                         Cost Distribution
                         <span className="text-xs text-gray-500 font-normal">Click to drill down</span>
@@ -788,7 +761,7 @@ function Dashboard() {
                     </div>
 
                     {/* Environment Cost Pie Chart */}
-                    <div className="bg-white shadow-lg rounded-xl p-6 border border-gray-200">
+                    <div className="bg-white shadow-lg rounded-xl p-6 border-2 border-blue-100">
                       <h4 className="text-lg font-semibold text-gray-800 mb-4 flex items-center justify-between">
                         Cost by Environment
                         <span className="text-xs text-gray-500 font-normal">Click to drill down</span>
@@ -834,259 +807,17 @@ function Dashboard() {
                 </div>
 
               </div>
-            )}
-
-            {/* Governance Tab */}
-            {activeTab === 'governance' && (
-              <div>
-                <div className="mb-6">
-                  <h3 className="text-2xl font-semibold text-gray-800 mb-2">Access Control & Governance</h3>
-                  <p className="text-sm text-gray-600">
-                    Role-based access control matrix and department-level permissions
-                  </p>
-                </div>
-
-                {/* Access Control Matrix */}
-                <div className="mb-8">
-                  <h4 className="text-lg font-semibold text-gray-800 mb-4">Access Control Matrix</h4>
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full border border-slate-200 rounded-lg">
-                      <thead className="bg-slate-50">
-                        <tr>
-                          <th className="px-6 py-4 text-left text-xs font-semibold text-slate-700 uppercase tracking-wider border-b border-r border-slate-200">
-                            Resource / Capability
-                          </th>
-                          {roles.map((role, idx) => (
-                            <th key={idx} className="px-6 py-4 text-center text-xs font-semibold text-slate-700 uppercase tracking-wider border-b border-slate-200">
-                              {role.name}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="bg-white divide-y divide-slate-200">
-                        {resources.map((resource, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50">
-                            <td className="px-6 py-3 whitespace-nowrap text-sm font-medium text-slate-900 border-r border-slate-200">
-                              {resource.name}
-                            </td>
-                            <td className="px-6 py-3 whitespace-nowrap text-center">
-                              {getAccessIcon(resource.admin)}
-                            </td>
-                            <td className="px-6 py-3 whitespace-nowrap text-center">
-                              {getAccessIcon(resource.dataOwner)}
-                            </td>
-                            <td className="px-6 py-3 whitespace-nowrap text-center">
-                              {getAccessIcon(resource.user)}
-                            </td>
-                            <td className="px-6 py-3 whitespace-nowrap text-center">
-                              {getAccessIcon(resource.auditor)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Role Descriptions */}
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-6">
-                    <div className="bg-white shadow-md rounded-xl p-5 border border-gray-200">
-                      <div className="flex items-center mb-3">
-                        <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center mr-3">
-                          <svg className="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                          </svg>
-                        </div>
-                        <div className="text-sm font-semibold text-gray-900">Platform Admin</div>
-                      </div>
-                      <ul className="text-xs text-gray-600 space-y-1">
-                        <li>• Full system access</li>
-                        <li>• User management</li>
-                        <li>• Configuration control</li>
-                      </ul>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-5 border border-gray-200">
-                      <div className="flex items-center mb-3">
-                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center mr-3">
-                          <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                          </svg>
-                        </div>
-                        <div className="text-sm font-semibold text-gray-900">Data Owner</div>
-                      </div>
-                      <ul className="text-xs text-gray-600 space-y-1">
-                        <li>• Ingest data</li>
-                        <li>• Manage datasets</li>
-                        <li>• Run workflows</li>
-                      </ul>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-5 border border-gray-200">
-                      <div className="flex items-center mb-3">
-                        <div className="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center mr-3">
-                          <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                          </svg>
-                        </div>
-                        <div className="text-sm font-semibold text-gray-900">Business User</div>
-                      </div>
-                      <ul className="text-xs text-gray-600 space-y-1">
-                        <li>• Query platform</li>
-                        <li>• Run AI workflows</li>
-                        <li>• View datasets</li>
-                      </ul>
-                    </div>
-                    <div className="bg-white shadow-md rounded-xl p-5 border border-gray-200">
-                      <div className="flex items-center mb-3">
-                        <div className="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center mr-3">
-                          <svg className="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-                          </svg>
-                        </div>
-                        <div className="text-sm font-semibold text-gray-900">Auditor</div>
-                      </div>
-                      <ul className="text-xs text-gray-600 space-y-1">
-                        <li>• Read-only access</li>
-                        <li>• View audit logs</li>
-                        <li>• Compliance monitoring</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Department Access Distribution */}
-                <div>
-                  <h4 className="text-lg font-semibold text-gray-800 mb-4">Department Access Distribution</h4>
-                  
-                  {/* Access Distribution Chart */}
-                  <div className="bg-white border border-slate-200 rounded-lg p-6 mb-6">
-                    <h5 className="text-sm font-semibold text-slate-900 mb-4">User Role Distribution by Department</h5>
-                    <div style={{ height: '300px' }}>
-                      <ResponsiveBar
-                        data={accessDistributionData}
-                        keys={['Business Users', 'Data Owners', 'Admins']}
-                        indexBy="department"
-                        margin={{ top: 20, right: 130, bottom: 60, left: 60 }}
-                        padding={0.3}
-                        groupMode="stacked"
-                        valueScale={{ type: 'linear' }}
-                        colors={['#10b981', '#3b82f6', '#8b5cf6']}
-                        borderRadius={4}
-                        borderColor={{ from: 'color', modifiers: [['darker', 1.6]] }}
-                        axisBottom={{
-                          tickSize: 5,
-                          tickPadding: 5,
-                          tickRotation: -20,
-                          legend: 'Department',
-                          legendPosition: 'middle',
-                          legendOffset: 50
-                        }}
-                        axisLeft={{
-                          tickSize: 5,
-                          tickPadding: 5,
-                          tickRotation: 0,
-                          legend: 'Number of Users',
-                          legendPosition: 'middle',
-                          legendOffset: -50
-                        }}
-                        labelSkipWidth={12}
-                        labelSkipHeight={12}
-                        labelTextColor="#ffffff"
-                        legends={[
-                          {
-                            dataFrom: 'keys',
-                            anchor: 'bottom-right',
-                            direction: 'column',
-                            justify: false,
-                            translateX: 120,
-                            translateY: 0,
-                            itemsSpacing: 2,
-                            itemWidth: 100,
-                            itemHeight: 20,
-                            itemDirection: 'left-to-right',
-                            itemOpacity: 0.85,
-                            symbolSize: 14
-                          }
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Department Table */}
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-slate-200">
-                      <thead className="bg-slate-50">
-                        <tr>
-                          <th className="px-6 py-3 text-left text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                            Department
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                            Total Users
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                            Data Owners
-                          </th>
-                          <th className="px-6 py-3 text-center text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                            Admins
-                          </th>
-                          <th className="px-6 py-3 text-left text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                            Dataset Permissions
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="bg-white divide-y divide-slate-200">
-                        {departmentAccessData.map((dept, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50">
-                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">
-                              {dept.department}
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-center">
-                              <span className="text-sm font-semibold text-slate-900">{dept.totalUsers}</span>
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-center">
-                              {dept.dataOwners > 0 ? (
-                                <span className="inline-flex items-center px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-medium">
-                                  {dept.dataOwners}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">—</span>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-center">
-                              {dept.admins > 0 ? (
-                                <span className="inline-flex items-center px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs font-medium">
-                                  {dept.admins}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">—</span>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 text-sm text-slate-600">
-                              <div className="flex flex-wrap gap-1">
-                                {dept.datasets.map((dataset, dIdx) => (
-                                  <span key={dIdx} className="inline-flex items-center px-2 py-1 bg-slate-100 text-slate-700 rounded text-xs">
-                                    {dataset}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
+            </div>
           </div>
-        </div>
 
         {/* Action Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
           <button
             onClick={() => navigate('/use-cases/sec_filings_msft')}
-            className="group bg-white/80 backdrop-blur-sm shadow-lg hover:shadow-xl rounded-2xl p-6 border border-white/20 transition-all duration-300 hover:-translate-y-1 text-left"
+            className="group bg-white shadow-md hover:shadow-lg rounded-xl p-6 border-2 border-blue-100 transition-all duration-200 text-left"
           >
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
               </svg>
             </div>
@@ -1096,32 +827,30 @@ function Dashboard() {
 
           <button
             onClick={() => navigate('/governance')}
-            className="group bg-white/80 backdrop-blur-sm shadow-lg hover:shadow-xl rounded-2xl p-6 border border-white/20 transition-all duration-300 hover:-translate-y-1 text-left"
+            className="group bg-white shadow-md hover:shadow-lg rounded-xl p-6 border-2 border-blue-100 transition-all duration-200 text-left"
           >
-            <div className="w-12 h-12 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
               </svg>
             </div>
-            <div className="text-purple-600 font-semibold text-lg mb-2">Governance</div>
+            <div className="text-blue-600 font-semibold text-lg mb-2">Governance</div>
             <div className="text-sm text-gray-600">Access controls, data classification, and compliance</div>
           </button>
 
           <button
             onClick={() => navigate('/datasets')}
-            className="group bg-white/80 backdrop-blur-sm shadow-lg hover:shadow-xl rounded-2xl p-6 border border-white/20 transition-all duration-300 hover:-translate-y-1 text-left"
+            className="group bg-white shadow-md hover:shadow-lg rounded-xl p-6 border-2 border-blue-100 transition-all duration-200 text-left"
           >
-            <div className="w-12 h-12 bg-gradient-to-br from-green-500 to-green-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
+              <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4V7M4 7c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4M4 7c0-2.21 3.79-4 8.5-4s8.5 1.79 8.5 4" />
               </svg>
             </div>
-            <div className="text-green-600 font-semibold text-lg mb-2">Manage Datasets</div>
+            <div className="text-blue-600 font-semibold text-lg mb-2">Manage Datasets</div>
             <div className="text-sm text-gray-600">Configure data sources and knowledge bases</div>
           </button>
         </div>
-
-      </div>
 
       {/* Drill-Down Modal */}
       {drillDownModal.isOpen && (
@@ -1219,6 +948,7 @@ function Dashboard() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

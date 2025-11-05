@@ -40,16 +40,17 @@ function UserProfile() {
     <div className="relative">
       <button
         onClick={() => setShowMenu(!showMenu)}
-        className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors"
+        className="flex items-center gap-3 w-full px-3 py-2 hover:bg-blue-800/50 rounded-lg transition-colors"
       >
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-gray-700 hidden sm:block">{currentUser.name}</span>
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-semibold flex-shrink-0 shadow-md">
-            {currentUser.avatar}
-          </div>
+        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-400 to-blue-500 flex items-center justify-center text-white font-semibold flex-shrink-0 shadow-md">
+          {currentUser.avatar}
+        </div>
+        <div className="flex-1 text-left min-w-0">
+          <span className="text-sm font-medium text-white block truncate">{currentUser.name}</span>
+          <span className="text-xs text-blue-200 block truncate">{getRoleDisplayName(currentUser.role)}</span>
         </div>
         <svg
-          className={`w-4 h-4 text-gray-400 transition-transform ${showMenu ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 text-blue-200 transition-transform flex-shrink-0 ${showMenu ? 'rotate-180' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -64,7 +65,7 @@ function UserProfile() {
             className="fixed inset-0 z-30"
             onClick={() => setShowMenu(false)}
           />
-          <div className="absolute right-0 mt-2 w-64 bg-white rounded-lg shadow-xl border border-gray-200 py-2 z-40">
+          <div className="absolute bottom-full left-0 mb-2 w-64 bg-white rounded-lg shadow-xl border border-gray-200 py-2 z-40">
             <div className="px-4 py-3 border-b border-gray-100">
               <p className="text-sm font-semibold text-gray-800">{currentUser.name}</p>
               <p className="text-xs text-gray-500 mt-1">{currentUser.email}</p>

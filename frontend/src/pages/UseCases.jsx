@@ -199,9 +199,28 @@ function UseCases() {
     sessionStorage.removeItem('lastQueryResults');
   };
 
-  // Run query against selected workflow with agent simulation
+  // Run query against selected workflow with real agent tracking from backend
   const runQuery = async (question = userQuery) => {
-    if (!question.trim() || !selectedWorkflowId || !selectedDataset) return;
+    // Frontend validation
+    if (!question.trim()) {
+      alert('Please enter a question');
+      return;
+    }
+    
+    if (question.trim().length < 3) {
+      alert('Question must be at least 3 characters long');
+      return;
+    }
+    
+    if (question.length > 1000) {
+      alert('Question must not exceed 1000 characters');
+      return;
+    }
+    
+    if (!selectedWorkflowId || !selectedDataset) {
+      alert('Please select a dataset and workflow');
+      return;
+    }
     
     setQueryLoading(true);
     setResult(null);
@@ -210,49 +229,141 @@ function UseCases() {
     const workflow = workflows.find(w => w.id === selectedWorkflowId);
     setActiveWorkflow(workflow);
     
-    // Initialize agent progress
-    const agents = workflow?.agents || [];
-    setAgentProgress(agents.map(agent => ({ name: agent, status: 'pending', message: '' })));
+    // Initialize agent progress - use generic agent names until we get real ones from backend
+    const initialAgents = [
+      { name: 'Data Retrieval Specialist', status: 'pending', message: '' },
+      { name: 'Metrics Analyst', status: 'pending', message: '' },
+      { name: 'Domain Analyst', status: 'pending', message: '' },
+      { name: 'Research Synthesizer', status: 'pending', message: '' }
+    ];
+    setAgentProgress(initialAgents);
     setCurrentAgentIndex(-1);
 
-    // Simulate agent execution
-    const simulateAgents = async () => {
-      for (let i = 0; i < agents.length; i++) {
-        setCurrentAgentIndex(i);
-        setAgentProgress(prev => prev.map((agent, idx) => 
-          idx === i ? { ...agent, status: 'running', message: getAgentMessage(agent.name, 'running') } : agent
-        ));
-        
-        // Simulate processing time
-        await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 1000));
-        
-        setAgentProgress(prev => prev.map((agent, idx) => 
-          idx === i ? { ...agent, status: 'completed', message: getAgentMessage(agent.name, 'completed') } : agent
-        ));
-      }
-    };
-
     try {
-      // Start agent simulation and API call in parallel
-      const [_, response] = await Promise.all([
-        simulateAgents(),
-        fetch(`/workflows/${selectedDataset.id}/${selectedWorkflowId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: question
-          })
+      // Show first agent as running immediately
+      setCurrentAgentIndex(0);
+      setAgentProgress(prev => prev.map((agent, idx) => 
+        idx === 0 ? { ...agent, status: 'running', message: 'Searching Pinecone vector database...' } : agent
+      ));
+
+      // Make API call to backend
+      const response = await fetch(`/workflows/${selectedDataset.id}/${selectedWorkflowId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: question
         })
-      ]);
+      });
       
-      if (!response.ok) throw new Error('Query failed');
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ detail: 'Query failed' }));
+        
+        // Handle rate limiting
+        if (response.status === 429) {
+          throw new Error(`Rate limit exceeded: ${errorData.detail}`);
+        }
+        
+        // Handle validation errors
+        if (response.status === 400) {
+          throw new Error(errorData.detail || 'Invalid query');
+        }
+        
+        throw new Error(errorData.detail || 'Query failed');
+      }
       
       const data = await response.json();
+      
+      // Use real agent execution data from backend if available
+      if (data.agent_execution && Array.isArray(data.agent_execution)) {
+        console.log('[DEBUG] Using real agent execution data from backend:', data.agent_execution);
+        console.log('[DEBUG] Agent 1 tasks:', data.agent_execution[0]?.tasks);
+        console.log('[DEBUG] Agent 1 time:', data.agent_execution[0]?.time_taken);
+        
+        // Map backend agent data to frontend format with tasks and timing
+        const realAgentProgress = data.agent_execution.map((agentExec, idx) => {
+          console.log(`[DEBUG] Mapping agent ${idx}:`, {
+            name: agentExec.agent,
+            tasks: agentExec.tasks,
+            time_taken: agentExec.time_taken
+          });
+          
+          return {
+            name: agentExec.agent,
+            status: agentExec.status || 'completed',
+            message: getAgentMessageFromDetails(agentExec.agent, agentExec.details, agentExec.status),
+            details: agentExec.details,
+            tasks: agentExec.tasks || [],
+            time_taken: agentExec.time_taken || null
+          };
+        });
+        
+        console.log('[DEBUG] Mapped agent progress:', realAgentProgress);
+        
+        // Small delay before starting animation to let modal render
+        await new Promise(resolve => setTimeout(resolve, 300));
+        
+        // Animate through the agents sequentially with task progression
+        for (let i = 0; i < realAgentProgress.length; i++) {
+          const currentAgent = realAgentProgress[i];
+          setCurrentAgentIndex(i);
+          
+          console.log(`[DEBUG] Animating agent ${i}:`, currentAgent.name, 'Tasks:', currentAgent.tasks?.length);
+          
+          // If agent has tasks, animate through them
+          if (currentAgent.tasks && currentAgent.tasks.length > 0) {
+            for (let taskIdx = 0; taskIdx < currentAgent.tasks.length; taskIdx++) {
+              console.log(`[DEBUG] Task ${taskIdx}:`, currentAgent.tasks[taskIdx]);
+              
+              // Show current task as active
+              setAgentProgress(realAgentProgress.map((agent, idx) => {
+                if (idx < i) return { ...agent, status: 'completed' };
+                if (idx === i) return { 
+                  ...agent, 
+                  status: 'running', 
+                  currentTaskIndex: taskIdx,
+                  currentTaskMessage: agent.tasks[taskIdx]
+                };
+                return { ...agent, status: 'pending' };
+              }));
+              
+              // Pause for each task - slower for better visibility
+              await new Promise(resolve => setTimeout(resolve, 1200));
+            }
+          }
+          
+          // Mark agent as completed
+          setAgentProgress(realAgentProgress.map((agent, idx) => 
+            idx <= i ? { ...agent, status: 'completed', currentTaskIndex: undefined } : { ...agent, status: 'pending' }
+          ));
+          
+          // Pause between agents
+          if (i < realAgentProgress.length - 1) {
+            await new Promise(resolve => setTimeout(resolve, 800));
+          }
+        }
+      } else {
+        // Fallback: simulate agents if backend doesn't provide execution data
+        const agents = workflow?.agents || initialAgents.map(a => a.name);
+        for (let i = 0; i < agents.length; i++) {
+          setCurrentAgentIndex(i);
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === i ? { ...agent, status: 'running', message: getAgentMessage(agent.name, 'running') } : agent
+          ));
+          
+          await new Promise(resolve => setTimeout(resolve, 800));
+          
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === i ? { ...agent, status: 'completed', message: getAgentMessage(agent.name, 'completed') } : agent
+          ));
+        }
+      }
+      
       const queryResult = {
         answer: data.answer || 'Analysis completed successfully',
         sources: data.sources || [],
         agents: data.agents || [],
-        metrics: data.metrics || null  // Capture metrics from API response
+        agent_execution: data.agent_execution || [],
+        metrics: data.metrics || null
       };
       setResult(queryResult);
       
@@ -263,14 +374,54 @@ function UseCases() {
       }));
     } catch (error) {
       console.error('Query error:', error);
+      
+      // Determine error type and show appropriate message
+      let errorTitle = 'Error';
+      let errorMessage = error.message || 'Could not process your query. Please try again.';
+      let errorType = 'general';
+      
+      if (error.message.includes('Rate limit exceeded')) {
+        errorTitle = 'Rate Limit Exceeded';
+        errorType = 'rate_limit';
+      } else if (error.message.includes('disallowed content') || error.message.includes('Invalid query')) {
+        errorTitle = 'Invalid Input';
+        errorType = 'validation';
+      } else if (error.message.includes('Query contains')) {
+        errorTitle = 'Blocked by Guardrails';
+        errorType = 'blocked';
+      }
+      
       setResult({
-        answer: 'Error: Could not process your query. Please try again.',
-        sources: []
+        answer: errorMessage,
+        sources: [],
+        error: true,
+        errorType: errorType,
+        errorTitle: errorTitle
       });
     } finally {
       setQueryLoading(false);
       setCurrentAgentIndex(-1);
     }
+  };
+
+  // Get descriptive message from backend agent details
+  const getAgentMessageFromDetails = (agentName, details, status) => {
+    if (!details) {
+      return status === 'completed' ? `${agentName} completed successfully` : `${agentName} is working...`;
+    }
+    
+    // Build message from details
+    const parts = [];
+    if (details.retrieved_docs !== undefined) parts.push(`Retrieved ${details.retrieved_docs} documents`);
+    if (details.avg_score !== undefined) parts.push(`Avg score: ${details.avg_score.toFixed(3)}`);
+    if (details.precision !== undefined) parts.push(`Precision: ${(details.precision * 100).toFixed(1)}%`);
+    if (details.ndcg !== undefined) parts.push(`NDCG: ${details.ndcg.toFixed(3)}`);
+    if (details.diversity !== undefined) parts.push(`Diversity: ${details.diversity.toFixed(3)}`);
+    if (details.sources_analyzed !== undefined) parts.push(`Analyzed ${details.sources_analyzed} sources`);
+    if (details.overall_quality !== undefined) parts.push(`Quality: ${(details.overall_quality * 100).toFixed(1)}%`);
+    if (details.faithfulness !== undefined && details.faithfulness !== null) parts.push(`Faithfulness: ${(details.faithfulness * 100).toFixed(1)}%`);
+    
+    return parts.length > 0 ? parts.join(' • ') : `${agentName} ${status}`;
   };
 
   // Get descriptive message for each agent step
@@ -526,13 +677,79 @@ function UseCases() {
                       </div>
 
                       <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-2">Your Question</label>
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="block text-sm font-semibold text-gray-700">Your Question</label>
+                          <div className="flex items-center space-x-3">
+                            <span className={`text-xs font-medium ${
+                              userQuery.length > 1000 ? 'text-red-600' :
+                              userQuery.length > 900 ? 'text-yellow-600' : 'text-gray-500'
+                            }`}>
+                              {userQuery.length} / 1000
+                            </span>
+                            <div className="group relative flex items-center">
+                              <div className="relative">
+                                <svg className="w-5 h-5 text-green-600 animate-pulse" fill="currentColor" viewBox="0 0 24 24">
+                                  <path d="M12 2a10 10 0 00-10 10 10 10 0 0010 10 10 10 0 0010-10A10 10 0 0012 2zm-1 14.5l-3.5-3.5 1.4-1.4L11 13.7l4.1-4.1 1.4 1.4-5.5 5.5z"/>
+                                </svg>
+                                <span className="absolute -top-1 -right-1 w-2 h-2 bg-green-500 rounded-full animate-ping"></span>
+                              </div>
+                              <span className="ml-1.5 text-xs font-semibold text-green-600">Protected</span>
+                              <div className="absolute right-0 top-7 w-72 bg-gray-900 text-white text-xs rounded-lg p-4 shadow-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 border border-green-500/30">
+                                <div className="font-bold mb-3 text-sm flex items-center">
+                                  <svg className="w-4 h-4 mr-2 text-green-400" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M12 2a10 10 0 00-10 10 10 10 0 0010 10 10 10 0 0010-10A10 10 0 0012 2zm-1 14.5l-3.5-3.5 1.4-1.4L11 13.7l4.1-4.1 1.4 1.4-5.5 5.5z"/>
+                                  </svg>
+                                  Active Security Guardrails
+                                </div>
+                                <ul className="space-y-2 text-gray-200">
+                                  <li className="flex items-start">
+                                    <span className="text-green-400 mr-2 flex-shrink-0">•</span>
+                                    <span><strong>Input validation:</strong> 3-1000 characters enforced</span>
+                                  </li>
+                                  <li className="flex items-start">
+                                    <span className="text-green-400 mr-2 flex-shrink-0">•</span>
+                                    <span><strong>XSS & SQL injection:</strong> Blocked automatically</span>
+                                  </li>
+                                  <li className="flex items-start">
+                                    <span className="text-green-400 mr-2 flex-shrink-0">•</span>
+                                    <span><strong>Rate limiting:</strong> 20/min, 100/hr per IP</span>
+                                  </li>
+                                  <li className="flex items-start">
+                                    <span className="text-green-400 mr-2 flex-shrink-0">•</span>
+                                    <span><strong>Content sanitization:</strong> All queries filtered</span>
+                                  </li>
+                                </ul>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
                         <textarea
                           value={userQuery}
                           onChange={(e) => setUserQuery(e.target.value)}
                           placeholder={`Ask about ${workflow.title.toLowerCase()}...`}
-                          className={`w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-${colorClass}-500 focus:ring-4 focus:ring-${colorClass}-500/20 transition-all duration-300 h-32 resize-none`}
+                          maxLength={1000}
+                          className={`w-full border-2 rounded-xl p-3 bg-white focus:ring-4 transition-all duration-300 h-32 resize-none ${
+                            userQuery.length > 1000 ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' :
+                            userQuery.length > 900 ? 'border-yellow-500 focus:border-yellow-500 focus:ring-yellow-500/20' :
+                            `border-gray-200 focus:border-${colorClass}-500 focus:ring-${colorClass}-500/20`
+                          }`}
                         />
+                        {userQuery.length < 3 && userQuery.length > 0 && (
+                          <p className="text-xs text-red-600 mt-1 flex items-center">
+                            <svg className="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                            </svg>
+                            Question must be at least 3 characters long
+                          </p>
+                        )}
+                        {userQuery.length > 1000 && (
+                          <p className="text-xs text-red-600 mt-1 flex items-center">
+                            <svg className="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                            </svg>
+                            Question exceeds maximum length of 1000 characters
+                          </p>
+                        )}
                       </div>
 
                       <button
@@ -594,127 +811,306 @@ function UseCases() {
                       </svg>
                       Agent Pipeline Progress
                     </h4>
-                    <div className="space-y-3">
-                      {agentProgress.map((agent, index) => (
-                        <div key={index} className="flex items-center space-x-3">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                            agent.status === 'completed' ? 'bg-green-500' :
-                            agent.status === 'running' ? 'bg-blue-500' : 'bg-gray-300'
-                          }`}>
-                            {agent.status === 'completed' ? (
-                              <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                              </svg>
-                            ) : agent.status === 'running' ? (
-                              <div className="w-3 h-3 bg-white rounded-full animate-pulse"></div>
-                            ) : (
-                              <div className="w-3 h-3 bg-gray-500 rounded-full"></div>
-                            )}
-                          </div>
-                          <div className="flex-1">
-                            <div className={`font-medium ${
-                              agent.status === 'completed' ? 'text-green-700' :
-                              agent.status === 'running' ? 'text-blue-700' : 'text-gray-500'
+                    <div className="space-y-4">
+                      {agentProgress.map((agent, index) => {
+                        console.log(`[DEBUG] Rendering agent ${index}:`, agent.name, 'Tasks:', agent.tasks, 'Status:', agent.status);
+                        return (
+                        <div key={index} className="bg-white rounded-lg p-4 border-2 border-gray-200 transition-all duration-300">
+                          <div className="flex items-center space-x-3 mb-3">
+                            <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-300 ${
+                              agent.status === 'completed' ? 'bg-green-500 shadow-lg shadow-green-500/30' :
+                              agent.status === 'running' ? 'bg-blue-500 shadow-lg shadow-blue-500/30' : 'bg-gray-300'
                             }`}>
-                              {agent.name}
+                              {agent.status === 'completed' ? (
+                                <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                </svg>
+                              ) : agent.status === 'running' ? (
+                                <div className="relative">
+                                  <div className="w-4 h-4 bg-white rounded-full animate-pulse"></div>
+                                  <div className="absolute inset-0 w-4 h-4 bg-white rounded-full animate-ping opacity-75"></div>
+                                </div>
+                              ) : (
+                                <div className="w-4 h-4 bg-gray-500 rounded-full"></div>
+                              )}
                             </div>
-                            {agent.message && (
-                              <div className="text-sm text-gray-600 mt-1">{agent.message}</div>
+                            <div className="flex-1">
+                              <div className={`font-bold text-base flex items-center justify-between ${
+                                agent.status === 'completed' ? 'text-green-700' :
+                                agent.status === 'running' ? 'text-blue-700' : 'text-gray-500'
+                              }`}>
+                                <span>{agent.name}</span>
+                                {agent.time_taken && (
+                                  <span className="text-xs font-semibold px-2 py-1 bg-gray-100 rounded-full text-gray-600">
+                                    {agent.time_taken}s
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {agent.status === 'running' && (
+                              <div className="w-5 h-5 flex-shrink-0">
+                                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+                              </div>
                             )}
                           </div>
-                          {agent.status === 'running' && (
-                            <div className="w-4 h-4">
-                              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                          
+                          {/* Current task message for running agent */}
+                          {agent.status === 'running' && agent.currentTaskMessage && (
+                            <div className="ml-13 mb-3 p-3 bg-blue-50 border-l-4 border-blue-500 rounded-r-lg">
+                              <div className="flex items-center space-x-2">
+                                <svg className="w-4 h-4 text-blue-600 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                </svg>
+                                <span className="text-sm font-medium text-blue-800">{agent.currentTaskMessage}</span>
+                              </div>
                             </div>
                           )}
+                          
+                          {/* Task list */}
+                          {agent.tasks && agent.tasks.length > 0 ? (
+                            <div className="ml-13 mt-2 space-y-2">
+                              {agent.tasks.map((task, taskIdx) => {
+                                const isCurrentTask = agent.status === 'running' && agent.currentTaskIndex === taskIdx;
+                                const isCompletedTask = agent.status === 'completed' || (agent.status === 'running' && taskIdx < (agent.currentTaskIndex || 0));
+                                const isPendingTask = agent.status === 'pending' || (agent.status === 'running' && taskIdx > (agent.currentTaskIndex || 0));
+                                
+                                return (
+                                  <div key={taskIdx} className={`flex items-start space-x-2 text-sm p-2 rounded transition-all duration-300 ${
+                                    isCurrentTask ? 'bg-blue-50 border-l-2 border-blue-500 pl-3' : ''
+                                  }`}>
+                                    <span className={`mt-0.5 font-bold transition-all duration-300 ${
+                                      isCompletedTask ? 'text-green-500' :
+                                      isCurrentTask ? 'text-blue-600 text-base' : 'text-gray-400'
+                                    }`}>
+                                      {isCompletedTask ? '✓' : 
+                                       isCurrentTask ? '↻' : '○'}
+                                    </span>
+                                    <span className={`transition-all duration-300 ${
+                                      isCompletedTask ? 'text-gray-600 line-through' :
+                                      isCurrentTask ? 'text-blue-800 font-semibold' : 'text-gray-400'
+                                    }`}>
+                                      {task}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            /* Fallback when tasks are not available */
+                            <div className="ml-13 mt-2">
+                              <div className="text-sm text-gray-600 italic">
+                                {agent.status === 'running' ? 'Processing...' : 
+                                 agent.status === 'completed' ? 'Completed' : 
+                                 'Pending'}
+                              </div>
+                            </div>
+                          )}
+                          
+                          {/* Legacy message fallback */}
+                          {!agent.tasks && agent.message && (
+                            <div className="ml-13 text-sm text-gray-600 mt-1">{agent.message}</div>
+                          )}
                         </div>
-                      ))}
+                      )})}
                     </div>
                   </div>
                 </div>
               ) : result ? (
                 <div className="space-y-6">
-                  {/* Query Results with Citations */}
-                  <div className="bg-white rounded-lg border-2 border-blue-100 shadow-sm">
+                  {/* Error Display */}
+                  {result.error ? (
+                    <div className={`rounded-xl border-2 shadow-lg overflow-hidden ${
+                      result.errorType === 'rate_limit' ? 'border-yellow-500 bg-yellow-50' :
+                      result.errorType === 'blocked' ? 'border-red-500 bg-red-50' :
+                      result.errorType === 'validation' ? 'border-orange-500 bg-orange-50' :
+                      'border-gray-500 bg-gray-50'
+                    }`}>
+                      <div className={`px-6 py-4 ${
+                        result.errorType === 'rate_limit' ? 'bg-yellow-100 border-b border-yellow-300' :
+                        result.errorType === 'blocked' ? 'bg-red-100 border-b border-red-300' :
+                        result.errorType === 'validation' ? 'bg-orange-100 border-b border-orange-300' :
+                        'bg-gray-100 border-b border-gray-300'
+                      }`}>
+                        <div className="flex items-center">
+                          <svg className={`w-6 h-6 mr-2 ${
+                            result.errorType === 'rate_limit' ? 'text-yellow-700' :
+                            result.errorType === 'blocked' ? 'text-red-700' :
+                            result.errorType === 'validation' ? 'text-orange-700' :
+                            'text-gray-700'
+                          }`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                          </svg>
+                          <h4 className={`text-lg font-bold ${
+                            result.errorType === 'rate_limit' ? 'text-yellow-900' :
+                            result.errorType === 'blocked' ? 'text-red-900' :
+                            result.errorType === 'validation' ? 'text-orange-900' :
+                            'text-gray-900'
+                          }`}>{result.errorTitle || 'Error'}</h4>
+                        </div>
+                      </div>
+                      
+                      <div className="p-6 bg-white">
+                        <p className={`text-base leading-relaxed mb-4 ${
+                          result.errorType === 'rate_limit' ? 'text-yellow-800' :
+                          result.errorType === 'blocked' ? 'text-red-800' :
+                          result.errorType === 'validation' ? 'text-orange-800' :
+                          'text-gray-800'
+                        }`}>{result.answer}</p>
+                        
+                        {result.errorType === 'rate_limit' && (
+                          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                            <p className="text-sm text-yellow-800 font-semibold mb-2">Rate Limits:</p>
+                            <ul className="text-sm text-yellow-700 space-y-1">
+                              <li>• Maximum 20 requests per minute</li>
+                              <li>• Maximum 100 requests per hour</li>
+                              <li>• Please wait a moment before trying again</li>
+                            </ul>
+                          </div>
+                        )}
+                        
+                        {result.errorType === 'blocked' && (
+                          <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                            <p className="text-sm text-red-800 font-semibold mb-2">Security Notice:</p>
+                            <ul className="text-sm text-red-700 space-y-1">
+                              <li>• Your query was blocked by our security system</li>
+                              <li>• Avoid special characters or code-like syntax</li>
+                              <li>• Please rephrase your question in plain language</li>
+                            </ul>
+                          </div>
+                        )}
+                        
+                        {result.errorType === 'validation' && (
+                          <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+                            <p className="text-sm text-orange-800 font-semibold mb-2">Input Requirements:</p>
+                            <ul className="text-sm text-orange-700 space-y-1">
+                              <li>• Questions must be between 3 and 1000 characters</li>
+                              <li>• Use clear, descriptive language</li>
+                              <li>• Avoid empty or very short queries</li>
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    /* Query Results with Citations */
+                    <div className="bg-white rounded-xl border-2 border-gray-200 shadow-sm overflow-hidden">
                     <div className="px-6 py-4 bg-gray-50 border-b border-gray-200">
                       <div className="flex items-center">
                         <svg className="w-5 h-5 text-blue-900 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
-                        <h4 className="text-lg font-semibold text-blue-900">Query Results with Citations</h4>
+                        <h4 className="text-lg font-semibold text-blue-900">Analysis Results</h4>
                       </div>
                     </div>
                     
-                    <div className="p-6">
+                    <div className="p-6 bg-white">
                       <div className="prose prose-sm max-w-none">
-                        <p className="text-gray-700 leading-relaxed whitespace-pre-line">{result.answer}</p>
+                        <p className="text-gray-800 leading-relaxed whitespace-pre-line font-normal">{result.answer}</p>
                       </div>
                       
                       {result.sources && result.sources.length > 0 && (
-                        <div className="mt-6 space-y-3">
-                          {result.sources.map((src, idx) => (
-                            <div key={idx} className="border-l-4 border-blue-500 bg-blue-50 p-4 rounded-r">
-                              <div className="flex items-start justify-between mb-2">
-                                <div className="text-sm font-semibold text-blue-900">
-                                  [{idx + 1}] {src.document_id || 'Source Document'}
+                        <div className="mt-8">
+                          <h5 className="text-sm font-semibold text-blue-900 mb-4 flex items-center">
+                            <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                            </svg>
+                            Source Documents ({result.sources.length})
+                          </h5>
+                          <div className="space-y-3">
+                            {result.sources.map((src, idx) => (
+                              <div key={idx} className="group bg-white rounded-lg border-l-4 border-blue-500 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden">
+                                <div className="p-4">
+                                  <div className="flex items-start justify-between mb-3">
+                                    <div className="flex items-center space-x-2">
+                                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">
+                                        {idx + 1}
+                                      </span>
+                                      <div className="text-sm font-semibold text-blue-900">
+                                        {src.document_id || 'Source Document'}
+                                      </div>
+                                    </div>
+                                    <button
+                                      onClick={() => {
+                                        setShowModal(false);
+                                        navigate('/tools', {
+                                          state: {
+                                            tool: 'summarization',
+                                            docId: src.document_id,
+                                            datasetId: selectedDataset?.id,
+                                            allSources: result.sources
+                                          }
+                                        });
+                                      }}
+                                      className="px-3 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-medium rounded-lg transition-all duration-200 flex items-center gap-1.5 shadow-sm hover:shadow group-hover:scale-105"
+                                    >
+                                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                      </svg>
+                                      Summarize
+                                    </button>
+                                  </div>
+                                  <div className="text-sm text-gray-700 leading-relaxed bg-gray-50 rounded-md p-3 border border-gray-200">
+                                    {src.snippet}
+                                  </div>
+                                  {src.score && (
+                                    <div className="mt-3 flex items-center space-x-4">
+                                      <div className="flex items-center space-x-2">
+                                        <span className="text-xs font-medium text-gray-600">Relevance Score:</span>
+                                        <div className="flex items-center space-x-1">
+                                          <div className="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+                                            <div 
+                                              className={`h-full rounded-full ${
+                                                src.score >= 0.75 ? 'bg-green-500' :
+                                                src.score >= 0.70 ? 'bg-blue-500' :
+                                                src.score >= 0.60 ? 'bg-yellow-500' : 'bg-red-500'
+                                              }`}
+                                              style={{ width: `${src.score * 100}%` }}
+                                            ></div>
+                                          </div>
+                                          <span className={`text-xs font-semibold ${
+                                            src.score >= 0.75 ? 'text-green-600' :
+                                            src.score >= 0.70 ? 'text-blue-600' :
+                                            src.score >= 0.60 ? 'text-yellow-600' : 'text-red-600'
+                                          }`}>
+                                            {(src.score * 100).toFixed(1)}%
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
-                                <button
-                                  onClick={() => {
-                                    setShowModal(false);
-                                    navigate('/tools', {
-                                      state: {
-                                        tool: 'summarization',
-                                        docId: src.document_id,
-                                        datasetId: selectedDataset?.id,
-                                        allSources: result.sources // Pass all sources
-                                      }
-                                    });
-                                  }}
-                                  className="px-3 py-1 bg-blue-700 hover:bg-blue-900 text-white text-xs rounded-md transition-colors duration-200 flex items-center gap-1"
-                                >
-                                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                  </svg>
-                                  Summarize
-                                </button>
                               </div>
-                              <div className="text-sm text-gray-700 leading-relaxed">
-                                {src.snippet}
-                              </div>
-                              {src.score && (
-                                <div className="mt-2 text-xs text-gray-500">
-                                  Relevance: {(src.score * 100).toFixed(1)}%
-                                </div>
-                              )}
-                            </div>
-                          ))}
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
                   </div>
+                  )}
 
                   {/* Retrieval Context - Side Panel */}
-                  <div className="bg-white rounded-lg border-2 border-blue-100 shadow-sm">
+                  {!result.error && (
+                  <div className="bg-white rounded-xl border-2 border-gray-200 shadow-sm overflow-hidden">
                     <div className="px-6 py-4 bg-gray-50 border-b border-gray-200">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center">
                           <svg className="w-5 h-5 text-blue-900 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
                           </svg>
-                          <h4 className="text-lg font-semibold text-blue-900">Retrieval Context</h4>
+                          <h4 className="text-lg font-semibold text-blue-900">Retrieval Metrics</h4>
                         </div>
                         {result.metrics && (
-                          <div className="text-sm font-semibold text-blue-600">
+                          <div className="text-sm font-semibold px-3 py-1 bg-blue-100 rounded-full text-blue-900">
                             Avg Score: {(result.metrics.avg_relevance_score * 100).toFixed(1)}%
                           </div>
                         )}
                       </div>
                     </div>
                     
-                    <div className="p-6 space-y-4">
+                    <div className="p-6 space-y-4 bg-white">
                       {/* Evaluation Metrics */}
                       {result.metrics && (
-                        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-4 mb-4 border border-blue-200">
+                        <div className="bg-gray-50 rounded-lg p-4 mb-4 border border-gray-200">
                           <div className="text-xs font-bold text-blue-900 mb-3 flex items-center">
                             <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
@@ -750,13 +1146,13 @@ function UseCases() {
                             <div className="bg-white rounded p-2 border border-blue-100">
                               <div className="text-gray-500 text-[10px] font-medium mb-1">Context Coverage</div>
                               <div className={`text-lg font-bold ${
-                                result.metrics.context_coverage >= 0.875 ? 'text-green-700' :
-                                result.metrics.context_coverage >= 0.75 ? 'text-yellow-600' :
+                                result.metrics.context_coverage >= 0.90 ? 'text-green-700' :
+                                result.metrics.context_coverage >= 0.80 ? 'text-yellow-600' :
                                 'text-red-600'
                               }`}>
                                 {(result.metrics.context_coverage * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Query covered</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Avg relevance normalized</div>
                             </div>
                           </div>
                           
@@ -790,6 +1186,21 @@ function UseCases() {
                               </div>
                             </div>
                           </div>
+                          
+                          {/* Document Diversity */}
+                          {result.metrics.document_diversity !== undefined && (
+                            <div className="mt-3 pt-3 border-t border-blue-200">
+                              <div className="text-[10px] text-gray-600 font-medium mb-2">Document Diversity</div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs text-gray-700">
+                                  Unique documents in results
+                                </span>
+                                <span className="text-sm font-bold text-blue-900">
+                                  {(result.metrics.document_diversity * 100).toFixed(0)}%
+                                </span>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
                       
@@ -816,9 +1227,11 @@ function UseCases() {
                       ))}
                     </div>
                   </div>
+                  )}
 
                   {/* Audit Trail */}
-                  <div className="bg-white rounded-lg border-2 border-blue-100 shadow-sm">
+                  {!result.error && (
+                  <div className="bg-white rounded-xl border-2 border-gray-200 shadow-sm">
                     <div className="px-6 py-4 bg-gray-50 border-b border-gray-200">
                       <div className="flex items-center">
                         <svg className="w-5 h-5 text-blue-900 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -828,7 +1241,7 @@ function UseCases() {
                       </div>
                     </div>
                     
-                    <div className="p-6">
+                    <div className="p-6 bg-white">
                       <div className="grid grid-cols-2 gap-y-4 text-sm">
                         <div>
                           <div className="text-gray-500 font-medium mb-1">Query ID</div>
@@ -861,6 +1274,7 @@ function UseCases() {
                       </div>
                     </div>
                   </div>
+                  )}
                 </div>
               ) : null}
             </div>

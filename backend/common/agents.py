@@ -35,9 +35,8 @@ class DataRetrievalAgent(BaseAgent):
         self.index_name = index_name
     
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
-        """Query Pinecone and retrieve relevant document chunks with enhancement."""
+        """Query Pinecone and retrieve relevant document chunks directly (no enhancement needed with OpenAI)."""
         from backend.common.embeddings import embed_texts
-        from backend.common.retrieval_enhancement import enhance_retrieval_results
         
         question = context.get("question")
         namespace = context.get("namespace")
@@ -49,7 +48,7 @@ class DataRetrievalAgent(BaseAgent):
             return context
         
         try:
-            # Embed the question
+            # Embed the question using OpenAI
             embeddings = embed_texts([question])
             if not embeddings or not embeddings[0]:
                 context["error"] = "Failed to generate embeddings"
@@ -62,11 +61,11 @@ class DataRetrievalAgent(BaseAgent):
                 metadata_filter = {"form_type": {"$eq": "10-K"}}
                 print(f"[DataRetrievalAgent] Filtering for 10-K documents (MD&A workflow)")
             
-            # Query Pinecone with higher top_k for enhancement filtering
+            # Query Pinecone directly - OpenAI embeddings are high quality
             index = self.pc.Index(self.index_name)
             query_params = {
                 "vector": embeddings[0],
-                "top_k": top_k * 3,  # Retrieve 3x for filtering and re-ranking (more for filtered queries)
+                "top_k": top_k,  # Direct retrieval, no need for 3x
                 "namespace": namespace,
                 "include_metadata": True
             }
@@ -78,7 +77,7 @@ class DataRetrievalAgent(BaseAgent):
             
             results = index.query(**query_params)
             
-            print(f"[DataRetrievalAgent] Raw Pinecone results: {len(results.matches)} matches")
+            print(f"[DataRetrievalAgent] Retrieved {len(results.matches)} documents from Pinecone")
             
             # Extract detailed contexts
             detailed_contexts = []
@@ -101,22 +100,15 @@ class DataRetrievalAgent(BaseAgent):
                     "metadata": match.metadata or {}
                 })
             
-            # Apply retrieval enhancement for better quality
-            enhanced = enhance_retrieval_results(question, detailed_contexts, top_k)
-            final_results = enhanced['results']
+            context["retrieval_results"] = detailed_contexts
+            context["retrieval_count"] = len(detailed_contexts)
             
-            context["retrieval_results"] = final_results
-            context["retrieval_count"] = len(final_results)
-            context["enhancement_stats"] = {
-                'original_avg_score': enhanced.get('original_avg_score', 0),
-                'enhanced_avg_score': enhanced.get('enhanced_avg_score', 0),
-                'improvement_pct': enhanced.get('improvement_pct', 0),
-                'filters_applied': enhanced.get('filters_applied', [])
-            }
+            # Calculate average score for logging
+            if detailed_contexts:
+                avg_score = sum(r["score"] for r in detailed_contexts) / len(detailed_contexts)
+                print(f"[DataRetrievalAgent] Average relevance score: {avg_score:.3f}")
+            
             self.status = "completed"
-            
-            print(f"[DataRetrievalAgent] Retrieved {len(final_results)} documents after enhancement")
-            print(f"[DataRetrievalAgent] Improvement: +{enhanced.get('improvement_pct', 0):.1f}%")
             
         except Exception as e:
             context["error"] = f"Retrieval error: {str(e)}"

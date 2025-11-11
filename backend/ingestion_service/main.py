@@ -151,14 +151,14 @@ def clean_html(html_content: str) -> str:
         original_len = len(html_content)
         html_content = html_content[main_doc_start:main_doc_end]
         exhibits_skipped = len([t for t in doc_types_found if t.startswith('EX-')])
-        print(f"[HTML Cleaning] ✅ Extracted main {doc_types_found[0]} document, skipped {exhibits_skipped} exhibits")
+        print(f"[HTML Cleaning] Extracted main {doc_types_found[0]} document, skipped {exhibits_skipped} exhibits")
         print(f"[HTML Cleaning] Size reduction: {original_len:,} → {len(html_content):,} chars ({len(html_content)/original_len*100:.1f}% kept)")
     else:
         # Debug: show what document types we found
         if doc_types_found:
-            print(f"[HTML Cleaning] ⚠️ TYPE tags found: {doc_types_found[:5]}, but no '10-K' - using fallback")
+            print(f"[HTML Cleaning] Warning: TYPE tags found: {doc_types_found[:5]}, but no '10-K' - using fallback")
         else:
-            print(f"[HTML Cleaning] ⚠️ No TYPE tags found - using fallback")
+            print(f"[HTML Cleaning] Warning: No TYPE tags found - using fallback")
             
         # Fallback: just skip to first <DOCUMENT> tag if TYPE: 10-K not found
         document_start = html_content.find('<DOCUMENT>')
@@ -217,7 +217,7 @@ def clean_html(html_content: str) -> str:
     
     # DEBUG: If output is suspiciously small, show what we got
     if len(clean_text) < 1000:
-        print(f"[HTML Cleaning] ⚠️ WARNING: Only {len(clean_text)} chars after cleaning!")
+        print(f"[HTML Cleaning] WARNING: Only {len(clean_text)} chars after cleaning!")
         print(f"[HTML Cleaning] Output preview: {clean_text[:200]}")
         print(f"[HTML Cleaning] Total lines kept: {len(clean_lines)}")
     
@@ -474,7 +474,7 @@ async def ingest(req: IngestRequest) -> IngestResponse:
         return IngestResponse(status="error", detail="Pinecone client not available.")
 
     try:
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         try:
             index_stats = pc.describe_index(index_name)
             index = pc.Index(index_name)
@@ -498,7 +498,7 @@ async def ingest(req: IngestRequest) -> IngestResponse:
             # Use Bedrock models via Bedrock; infer embedding dimension from model id
             embedding_model = bedrock_model
             em_lower = embedding_model.lower()
-            # Cohere embed v3 and Titan embed v2 are 1024-dim; default to 1536 otherwise
+            # Cohere embed v3 and Titan embed v2 are 1024-dim; OpenAI defaults to 1536
             if 'cohere' in em_lower or 'titan-embed' in em_lower or 'embed-text-v2' in em_lower or 'embed' in em_lower and 'v2' in em_lower:
                 embedding_dimension = 1024
             else:

@@ -3,8 +3,10 @@ import os
 import csv
 import io
 import json
+import re
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta
+from collections import defaultdict
 
 
 # Load environment variables from .env file
@@ -21,7 +23,7 @@ except ImportError:
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, validator
 from starlette.middleware.cors import CORSMiddleware
 
 from ..common import datasets as ds
@@ -46,6 +48,178 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ============================================================================
+# GUARDRAILS: Input Validation, Rate Limiting, Query Sanitization
+# ============================================================================
+
+# Rate limiting storage (in-memory for demo; use Redis for production)
+rate_limit_store = defaultdict(list)
+
+# Guardrail configuration
+MAX_QUERY_LENGTH = 1000  # Max characters in query
+MIN_QUERY_LENGTH = 3     # Min characters in query
+MAX_REQUESTS_PER_MINUTE = 20  # Rate limit per IP
+MAX_REQUESTS_PER_HOUR = 100   # Hourly rate limit per IP
+
+# Blocked patterns (SQL injection, XSS attempts, etc.)
+BLOCKED_PATTERNS = [
+    r'<script[^>]*>.*?</script>',  # XSS attempts
+    r'javascript:',                 # JavaScript protocol
+    r'on\w+\s*=',                  # Event handlers
+    r'(union|select|insert|update|delete|drop|create|alter)\s+(all|distinct|from|table|database)',  # SQL injection
+    r'exec\s*\(',                  # Code execution attempts
+    r'eval\s*\(',                  # Eval attempts
+]
+
+def sanitize_query(query: str) -> str:
+    """
+    Sanitize user query to prevent injection attacks and malicious input.
+    
+    Args:
+        query: Raw user query string
+        
+    Returns:
+        Sanitized query string
+        
+    Raises:
+        HTTPException: If query contains blocked patterns
+    """
+    # Check for blocked patterns
+    for pattern in BLOCKED_PATTERNS:
+        if re.search(pattern, query, re.IGNORECASE):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Query contains disallowed content. Please rephrase your question."
+            )
+    
+    # Remove excessive whitespace
+    query = ' '.join(query.split())
+    
+    # Remove control characters
+    query = ''.join(char for char in query if ord(char) >= 32 or char in '\n\t')
+    
+    return query
+
+def validate_query_length(query: str) -> None:
+    """
+    Validate query length is within acceptable bounds.
+    
+    Args:
+        query: User query string
+        
+    Raises:
+        HTTPException: If query is too short or too long
+    """
+    if len(query) < MIN_QUERY_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Query must be at least {MIN_QUERY_LENGTH} characters long."
+        )
+    
+    if len(query) > MAX_QUERY_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Query must not exceed {MAX_QUERY_LENGTH} characters."
+        )
+
+def check_rate_limit(client_ip: str) -> None:
+    """
+    Check if client has exceeded rate limits.
+    
+    Args:
+        client_ip: Client IP address
+        
+    Raises:
+        HTTPException: If rate limit is exceeded
+    """
+    now = datetime.now()
+    
+    # Clean up old entries
+    rate_limit_store[client_ip] = [
+        timestamp for timestamp in rate_limit_store[client_ip]
+        if now - timestamp < timedelta(hours=1)
+    ]
+    
+    # Check per-minute limit
+    recent_requests = [
+        timestamp for timestamp in rate_limit_store[client_ip]
+        if now - timestamp < timedelta(minutes=1)
+    ]
+    
+    if len(recent_requests) >= MAX_REQUESTS_PER_MINUTE:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded. Maximum {MAX_REQUESTS_PER_MINUTE} requests per minute allowed."
+        )
+    
+    # Check per-hour limit
+    if len(rate_limit_store[client_ip]) >= MAX_REQUESTS_PER_HOUR:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded. Maximum {MAX_REQUESTS_PER_HOUR} requests per hour allowed."
+        )
+    
+    # Record this request
+    rate_limit_store[client_ip].append(now)
+
+def apply_guardrails(query: str, client_ip: str) -> str:
+    """
+    Apply all guardrails to a user query.
+    
+    Args:
+        query: Raw user query
+        client_ip: Client IP address
+        
+    Returns:
+        Sanitized query string
+        
+    Raises:
+        HTTPException: If any guardrail check fails
+    """
+    # Rate limiting
+    check_rate_limit(client_ip)
+    
+    # Length validation
+    validate_query_length(query)
+    
+    # Sanitization
+    sanitized_query = sanitize_query(query)
+    
+    return sanitized_query
+
+# ============================================================================
+# End of Guardrails
+# ============================================================================
+
+# ============================================================================
+# Simple Caching for /datasets endpoint to reduce load
+# ============================================================================
+
+# Cache for datasets endpoint (reduces Pinecone API calls)
+_datasets_cache = {
+    'data': None,
+    'timestamp': None,
+    'ttl': 30  # Cache for 30 seconds
+}
+
+def get_cached_datasets():
+    """Get datasets from cache if available and fresh."""
+    now = datetime.now()
+    if (_datasets_cache['data'] is not None and 
+        _datasets_cache['timestamp'] is not None and
+        (now - _datasets_cache['timestamp']).total_seconds() < _datasets_cache['ttl']):
+        return _datasets_cache['data']
+    return None
+
+def set_datasets_cache(data):
+    """Store datasets in cache."""
+    _datasets_cache['data'] = data
+    _datasets_cache['timestamp'] = datetime.now()
+
+# ============================================================================
+# End of Caching
+# ============================================================================
+
 # Pinecone integration
 try:
     from pinecone import Pinecone
@@ -54,7 +228,7 @@ except ImportError:
     PINECONE_AVAILABLE = False
 
 # Pinecone index name - from environment or default
-PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX", "gpaas-index")
 
 
 class DatasetInfo(BaseModel):
@@ -80,6 +254,24 @@ class WorkflowInfo(BaseModel):
 class WorkflowRunRequest(BaseModel):
     question: str
     top_k: Optional[int] = 5  # Return top 5 most relevant documents
+    
+    @validator('question')
+    def validate_question(cls, v):
+        """Validate question field at the model level."""
+        if not v or not v.strip():
+            raise ValueError('Question cannot be empty')
+        if len(v) < MIN_QUERY_LENGTH:
+            raise ValueError(f'Question must be at least {MIN_QUERY_LENGTH} characters long')
+        if len(v) > MAX_QUERY_LENGTH:
+            raise ValueError(f'Question must not exceed {MAX_QUERY_LENGTH} characters')
+        return v.strip()
+    
+    @validator('top_k')
+    def validate_top_k(cls, v):
+        """Validate top_k is within reasonable bounds."""
+        if v is not None and (v < 1 or v > 50):
+            raise ValueError('top_k must be between 1 and 50')
+        return v
 
 
 class Source(BaseModel):
@@ -96,6 +288,12 @@ class AgentExecution(BaseModel):
     agent: str
     status: str
     details: Optional[Dict[str, Any]] = None
+    tasks: Optional[List[str]] = None
+    time_taken: Optional[float] = None
+    
+    class Config:
+        # Ensure optional fields are included even if None
+        use_enum_values = True
 
 
 class WorkflowRunResponse(BaseModel):
@@ -482,7 +680,7 @@ def get_real_dataset_stats():
         return None
     
     try:
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         index = pc.Index(index_name)
         stats = index.describe_index_stats()
         
@@ -536,7 +734,17 @@ def enhance_datasets_with_real_data():
 @app.get("/datasets", response_model=List[DatasetInfo])
 def list_datasets() -> List[DatasetInfo]:
     """Return all real Pinecone namespaces as datasets."""
+    # Try to get from cache first
+    cached_datasets = get_cached_datasets()
+    if cached_datasets is not None:
+        return [DatasetInfo(**d) for d in cached_datasets]
+    
+    # If not in cache, fetch from Pinecone
     real_datasets = get_real_pinecone_namespaces()
+    
+    # Store in cache
+    set_datasets_cache(real_datasets)
+    
     return [DatasetInfo(**d) for d in real_datasets]
 
 
@@ -673,7 +881,7 @@ def list_documents(dataset_id: str, limit: int = Query(100)):
     try:
         # Get index dimension dynamically from stats
         stats = index.describe_index_stats()
-        dimension = stats.get('dimension', 1024)
+        dimension = stats.get('dimension', 1536)
         
         # Get namespace stats for total vector count
         namespace_stats = stats.get('namespaces', {}).get(dataset_id, {})
@@ -716,65 +924,6 @@ def list_documents(dataset_id: str, limit: int = Query(100)):
         raise HTTPException(status_code=500, detail=f"Error listing documents: {str(e)}")
 
 
-def _generate_hypothetical_document(question: str) -> str:
-    """Generate a hypothetical answer that matches document style.
-    
-    Instead of boosting scores, we match the query to how information appears in SEC filings.
-    """
-    from backend.common.embeddings import _call_llm_chat
-    
-    prompt = f"""You are analyzing SEC 10-K filings. Given this question, write a 2-3 sentence response in the exact style and language used in SEC filings - formal, detailed, with specific numbers and business terminology.
-
-Question: {question}
-
-Write as if you're quoting directly from the Management's Discussion & Analysis section:"""
-    
-    try:
-        hypothetical = _call_llm_chat(
-            system_prompt="You are an SEC filing document. Write in formal business language with specific financial details.",
-            user_message=prompt,
-            temperature=0.1,  # Very low for consistency with filing style
-            max_tokens=120
-        )
-        
-        if hypothetical:
-            return hypothetical
-    except Exception as e:
-        print(f"HyDE generation failed: {e}")
-    
-    return question
-
-
-def _enhance_query(question: str) -> str:
-    """Enhance query to match SEC filing language and terminology.
-    
-    Focus on terms that actually appear in financial documents.
-    """
-    # SEC filing specific terms - based on how content actually appears
-    enhancements = {
-        'ai': 'artificial intelligence AI machine learning technology',
-        'revenue': 'revenue sales net revenues product revenue service revenue',
-        'profit': 'operating income net income gross profit earnings',
-        'growth': 'increase growth percentage year-over-year',
-        'risk': 'risk factors uncertainties challenges',
-        'cloud': 'cloud services Azure infrastructure',
-        'strategy': 'strategic focus priorities initiatives',
-        'investment': 'capital expenditures investments spending',
-        'customer': 'customers users clients subscriber',
-        'product': 'products services offerings solutions',
-    }
-    
-    enhanced = question
-    question_lower = question.lower()
-    
-    # Only add relevant expansions
-    for term, expansion in enhancements.items():
-        if term in question_lower:
-            enhanced += f" {expansion}"
-    
-    return enhanced
-
-
 def _calculate_retrieval_metrics(sources: List[Dict[str, Any]], top_k: int = 10) -> Dict[str, Any]:
     """Calculate evaluation metrics for retrieval quality."""
     if not sources:
@@ -789,11 +938,11 @@ def _calculate_retrieval_metrics(sources: List[Dict[str, Any]], top_k: int = 10)
     scores = [src.get("score", 0) for src in sources]
     
     # Calculate precision@k (ratio of relevant results)
-    # Consider ≥0.60 as relevant (medium+ confidence)
+    # For OpenAI embeddings: ≥0.70 as highly relevant, ≥0.60 as relevant
     relevant_count = sum(1 for s in scores if s >= 0.60)
     precision_at_k = relevant_count / len(sources) if sources else 0.0
     
-    # High quality ratio (≥0.70 threshold)
+    # High quality ratio (≥0.70 threshold for OpenAI)
     high_quality_count = sum(1 for s in scores if s >= 0.70)
     high_quality_ratio = high_quality_count / len(sources) if sources else 0.0
     
@@ -828,7 +977,7 @@ def _calculate_retrieval_metrics(sources: List[Dict[str, Any]], top_k: int = 10)
 
 
 def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
-    """Retrieve the most relevant context strings from Pinecone using HyDE."""
+    """Retrieve the most relevant context strings from Pinecone using direct query embedding."""
     pc = get_pinecone_client()
     if not pc:
         print("Pinecone client not available, returning fallback contexts")
@@ -852,23 +1001,19 @@ def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
         
         from ..common.embeddings import embed_texts
         
-        # Use HyDE: Generate hypothetical document that matches SEC filing style
-        hypothetical_doc = _generate_hypothetical_document(question)
-        
+        # Embed the question directly (no HyDE needed with OpenAI)
         print(f"\n{'='*60}")
-        print(f"Original question: {question}")
-        print(f"HyDE (matches filing style): {hypothetical_doc}")
+        print(f"Query: {question}")
         print(f"{'='*60}\n")
         
-        # Embed the hypothetical document
-        embeddings = embed_texts([hypothetical_doc])
+        embeddings = embed_texts([question])
         
         if not (embeddings and embeddings[0]):
             print("Failed to generate embeddings")
             return ["Error: Could not embed question"]
         
-        # Query Pinecone once with HyDE embedding
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+        # Query Pinecone with direct question embedding
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         index = pc.Index(index_name)
         
         results = index.query(
@@ -885,8 +1030,10 @@ def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
         for i, match in enumerate(results.matches, 1):
             score = match.score
             
-            # Score interpretation
-            if score >= 0.60:
+            # Score interpretation (OpenAI embeddings typically score higher)
+            if score >= 0.70:
+                quality = "EXCELLENT"
+            elif score >= 0.60:
                 quality = "GOOD"
             elif score >= 0.50:
                 quality = "ACCEPTABLE"
@@ -924,7 +1071,7 @@ def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
 
 
 def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> List[Dict[str, Any]]:
-    """Retrieve detailed context information from Pinecone with improved scoring."""
+    """Retrieve detailed context information from Pinecone with direct query embedding."""
     pc = get_pinecone_client()
     if not pc:
         print("Pinecone client not available, returning fallback contexts")
@@ -957,22 +1104,18 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
         
         from ..common.embeddings import embed_texts
         
-        # Use HyDE: Generate hypothetical document that matches SEC filing style
-        hypothetical_doc = _generate_hypothetical_document(question)
-        
+        # Embed the question directly (no HyDE needed with OpenAI)
         print(f"\n{'='*60}")
-        print(f"Original question: {question}")
-        print(f"HyDE (matches filing style): {hypothetical_doc}")
+        print(f"Query: {question}")
         print(f"{'='*60}\n")
         
-        # Embed the hypothetical document
-        embeddings = embed_texts([hypothetical_doc])
+        embeddings = embed_texts([question])
         
         if not (embeddings and embeddings[0]):
             return [{"text": "Error: Could not embed question", "document_id": "error", "score": 0, "namespace": namespace, "metadata": {}}]
         
-        # Query Pinecone once with HyDE embedding
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+        # Query Pinecone with direct question embedding
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         index = pc.Index(index_name)
         
         results = index.query(
@@ -989,8 +1132,10 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
         for i, match in enumerate(results.matches, 1):
             score = match.score
             
-            # Score interpretation for Bedrock Titan V2
-            if score >= 0.60:
+            # Score interpretation (OpenAI embeddings typically score higher)
+            if score >= 0.70:
+                quality = "EXCELLENT"
+            elif score >= 0.60:
                 quality = "GOOD"
             elif score >= 0.50:
                 quality = "ACCEPTABLE"
@@ -1053,7 +1198,19 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
     response_model=WorkflowRunResponse,
     summary="Run a workflow on a dataset",
 )
-def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> WorkflowRunResponse:
+def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, request: Request) -> WorkflowRunResponse:
+    # Apply guardrails to user query
+    client_ip = request.client.host if request.client else "unknown"
+    
+    try:
+        sanitized_question = apply_guardrails(req.question, client_ip)
+    except HTTPException as e:
+        # Re-raise guardrail exceptions
+        raise e
+    
+    # Use sanitized question for processing
+    req.question = sanitized_question
+    
     # Get dataset from real Pinecone namespaces (includes dynamic workflows)
     real_datasets = get_real_pinecone_namespaces()
     d = next((ds for ds in real_datasets if ds["id"] == dataset_id), None)
@@ -1096,7 +1253,7 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> 
     
     # Use Swarm agent workflow for enhanced orchestration
     try:
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         use_swarm = os.getenv("USE_SWARM", "true").lower() == "true"
         
         if use_swarm:
@@ -1146,10 +1303,17 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> 
         # Convert agent_execution to AgentExecution objects
         agent_execution = []
         for agent_info in agent_execution_raw:
+            # Debug logging
+            print(f"[DEBUG] Converting agent: {agent_info.get('agent')}")
+            print(f"[DEBUG]   - tasks: {agent_info.get('tasks')}")
+            print(f"[DEBUG]   - time_taken: {agent_info.get('time_taken')}")
+            
             agent_execution.append(AgentExecution(
                 agent=agent_info.get("agent", "Unknown"),
                 status=agent_info.get("status", "unknown"),
-                details=agent_info.get("details")
+                details=agent_info.get("details"),
+                tasks=agent_info.get("tasks"),
+                time_taken=agent_info.get("time_taken")
             ))
         
         # Handle metrics from Swarm or calculate them
@@ -1302,7 +1466,7 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
                         'ticker': ticker,
                         'doc_type': doc_type,
                         'vectors': vector_count,
-                        'dimension': stats.get('dimension', 1024)
+                        'dimension': stats.get('dimension', 1536)
                     })
             except Exception as e:
                 print(f"Error fetching Pinecone data: {e}")
@@ -1330,7 +1494,7 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
             total_vectors = sum(d['vectors'] for d in real_datasets)
             context_parts.append(f"Total Active Datasets: {len(real_datasets)}")
             context_parts.append(f"Total Vectors Stored: {total_vectors:,}")
-            context_parts.append(f"Vector Dimension: {real_datasets[0]['dimension']} (Cohere multilingual-v3)")
+            context_parts.append(f"Vector Dimension: {real_datasets[0]['dimension']}")
             context_parts.append("\nDataset Details:")
             for ds in real_datasets:
                 context_parts.append(f"  • {ds['doc_type']} - {ds['ticker']}")
@@ -1361,19 +1525,19 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("\n=== RAG (RETRIEVAL-AUGMENTED GENERATION) IMPLEMENTATION ===")
         context_parts.append("Process Flow:")
         context_parts.append("  1. User Question Input: Natural language query via web interface")
-        context_parts.append("  2. Question Embedding: Cohere embed-multilingual-v3 converts question to 1024-dim vector")
+        context_parts.append("  2. Question Embedding: OpenAI text-embedding-ada-002 converts question to 1536-dim vector")
         context_parts.append("  3. Vector Search: Pinecone similarity search retrieves top-k most relevant document chunks")
         context_parts.append("  4. Context Assembly: Retrieved chunks assembled with metadata (company, filing_type, date)")
-        context_parts.append("  5. LLM Generation: Claude 3.5 Sonnet or GPT-4o-mini generates answer grounded in retrieved context")
+        context_parts.append("  5. LLM Generation: OpenAI gpt-4o-mini generates answer grounded in retrieved context")
         context_parts.append("  6. Citation: Sources cited with document IDs, chunk IDs, and relevance scores")
         context_parts.append("\nRetrieval Parameters:")
         context_parts.append("  - top_k: Default 3-5 chunks retrieved per query")
         context_parts.append("  - Similarity metric: Cosine similarity")
         context_parts.append("  - Metadata filtering: By company, filing_type, date range")
-        context_parts.append("  - Score threshold: Configurable minimum relevance score")
+        context_parts.append("  - Score threshold: Configurable minimum relevance score (≥0.70 for high quality)")
         context_parts.append("\nQuality Metrics:")
         context_parts.append("  - Precision@k: Percentage of relevant chunks in top-k results")
-        context_parts.append("  - High Quality Ratio: Proportion of chunks scoring above quality threshold")
+        context_parts.append("  - High Quality Ratio: Proportion of chunks scoring above quality threshold (≥0.70)")
         context_parts.append("  - Context Coverage: How well retrieved content covers the question")
         context_parts.append("  - Average Retrieval Score: Mean similarity score across all retrieved chunks")
         
@@ -1511,12 +1675,11 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("  - Provider: Pinecone (serverless, managed)")
         context_parts.append("  - Features: Multi-namespace isolation, metadata filtering, cosine similarity")
         context_parts.append("  - Index Type: Serverless")
-        context_parts.append("  - Current Index: gpaas-demo")
+        context_parts.append(f"  - Current Index: {os.getenv('PINECONE_INDEX', 'gpaas-index')}")
         context_parts.append("\nAI/ML Services:")
-        context_parts.append("  - Embeddings: Cohere embed-multilingual-v3 (1024 dimensions)")
-        context_parts.append("  - LLM: AWS Bedrock Claude 3.5 Sonnet (text generation, analysis)")
-        context_parts.append("  - Alternative LLM: OpenAI GPT-4o-mini (configurable)")
-        context_parts.append("  - Retrieval: Semantic similarity search with metadata filtering")
+        context_parts.append("  - Embeddings: OpenAI text-embedding-ada-002 (1536 dimensions)")
+        context_parts.append("  - LLM: OpenAI gpt-4o-mini (text generation, analysis)")
+        context_parts.append("  - Retrieval: Direct semantic similarity search (no HyDE or enhancement needed)")
         context_parts.append("\nDeployment & Infrastructure:")
         context_parts.append("  - Platform: AWS ECS Fargate (serverless containers)")
         context_parts.append("  - Load Balancer: Application Load Balancer (ALB)")
@@ -1548,7 +1711,7 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("  - Company: Apple Inc. (AAPL)")
         context_parts.append("  - Category: Financial Reports")
         context_parts.append("  - Vectors: Dynamic count from Pinecone")
-        context_parts.append("  - Dimension: 1024 (Cohere embed-multilingual-v3)")
+        context_parts.append("  - Dimension: 1536 (OpenAI text-embedding-ada-002)")
         
         # ABOUT PAGE
         context_parts.append("\n=== ABOUT PAGE ===")
@@ -1564,9 +1727,9 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("\n=== SETTINGS PAGE ===")
         context_parts.append("The Settings page allows configuration of:")
         context_parts.append("  - API Keys: Pinecone, AWS (Bedrock), Cohere, OpenAI")
-        context_parts.append("  - LLM Provider: Choose between AWS Bedrock or OpenAI")
-        context_parts.append("  - Model Selection: Claude 3.5 Sonnet (Bedrock) or GPT-4o-mini (OpenAI)")
-        context_parts.append("  - Embedding Model: Cohere embed-multilingual-v3 (1024 dimensions)")
+        context_parts.append("  - LLM Provider: Choose between OpenAI (primary) or AWS Bedrock")
+        context_parts.append("  - Model Selection: gpt-4o-mini (OpenAI) or Claude 3.5 Sonnet (Bedrock)")
+        context_parts.append("  - Embedding Model: OpenAI text-embedding-ada-002 (1536 dimensions)")
         context_parts.append("  - System Preferences: Theme, notifications, language")
         context_parts.append("  - Access: Restricted to Admin users only")
         

@@ -7,10 +7,10 @@ function Governance() {
   const navigate = useNavigate();
 
   const roles = [
-    { name: 'Platform Admin', icon: '🔒' },
-    { name: 'Data Owner', icon: '📊' },
-    { name: 'Business User', icon: '👤' },
-    { name: 'Auditor', icon: '📋' }
+    { name: 'Platform Admin', icon: 'A' },
+    { name: 'Data Owner', icon: 'D' },
+    { name: 'Business User', icon: 'U' },
+    { name: 'Auditor', icon: 'A' }
   ];
 
   const resources = [

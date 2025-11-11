@@ -16,12 +16,12 @@ function Datasets() {
     async function fetchDatasets() {
       try {
         const res = await axios.get('/datasets');
-        console.log('🔍 Full API Response:', res.data);
+        console.log('[DEBUG] Full API Response:', res.data);
         const datasetsArray = res.data.datasets || res.data;
-        console.log('📊 Datasets Array:', datasetsArray);
-        console.log('📝 First dataset title:', datasetsArray[0]?.title);
-        console.log('📝 First dataset company_name:', datasetsArray[0]?.company_name);
-        console.log('📝 First dataset ID:', datasetsArray[0]?.id);
+        console.log('[DEBUG] Datasets Array:', datasetsArray);
+        console.log('[DEBUG] First dataset title:', datasetsArray[0]?.title);
+        console.log('[DEBUG] First dataset company_name:', datasetsArray[0]?.company_name);
+        console.log('[DEBUG] First dataset ID:', datasetsArray[0]?.id);
         setDatasets(datasetsArray);
       } catch (err) {
         console.error('API Error:', err);
@@ -202,21 +202,12 @@ function Datasets() {
                         </div>
                       </div>
 
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => fetchDocuments(ds.id)}
-                          className="flex-1 flex items-center justify-center text-blue-900 hover:text-white hover:bg-blue-900 bg-white border-2 border-blue-200 hover:border-blue-900 rounded-lg px-3 py-2 font-semibold text-sm transition-all duration-300 shadow-sm hover:shadow-md"
-                        >
-                          <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                          </svg>
-                          View Docs
-                        </button>
+                      <div className="flex gap-2 justify-center">
                         <button
                           onClick={() => navigate(`/use-cases/${ds.id}`)}
-                          className="flex-1 flex items-center justify-center text-white bg-blue-900 hover:bg-blue-800 rounded-lg px-3 py-2 font-semibold text-sm transition-all duration-300 shadow-md hover:shadow-lg"
+                          className="flex items-center justify-center text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-lg px-6 py-2.5 font-semibold text-sm transition-all duration-300 shadow-md hover:shadow-lg transform hover:scale-105"
                         >
-                          <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                           </svg>
                           Use Cases

@@ -94,7 +94,7 @@ def _retrieve_all_document_chunks(dataset_id: str, doc_id: str):
             print("Error: Pinecone client not available")
             return None, None
 
-        index_names = ["gpaas-demo-index", "gpaas-index"]
+        index_names = ["gpaas-index", "gpaas-index"]
         env_index = os.getenv("PINECONE_INDEX")
         if env_index and env_index not in index_names:
             index_names.insert(0, env_index)
@@ -151,8 +151,8 @@ def _retrieve_all_document_chunks(dataset_id: str, doc_id: str):
                     dimension = index_stats.dimension
                     print(f"  Index '{index_name}' dimension: {dimension}")
                 except Exception as e:
-                    print(f"  Could not get dimension for index '{index_name}', defaulting to 1024")
-                    dimension = 1024
+                    print(f"  Could not get dimension for index '{index_name}', defaulting to 1536")
+                    dimension = 1536
                 
                 for ns in namespace_map.values():
                     try:
@@ -172,7 +172,7 @@ def _retrieve_all_document_chunks(dataset_id: str, doc_id: str):
                         if query_result and query_result.matches and len(query_result.matches) > 0:
                             found_namespace = ns
                             found_index = index_name
-                            print(f"✅ Found {len(query_result.matches)} chunks by source path in namespace: {ns}")
+                            print(f"[SUCCESS] Found {len(query_result.matches)} chunks by source path in namespace: {ns}")
                             
                             # Sort chunks by chunk_index
                             sorted_matches = sorted(query_result.matches, key=lambda m: m.metadata.get('chunk_index', 0) if hasattr(m, 'metadata') else 0)
@@ -204,7 +204,7 @@ def _retrieve_all_document_chunks(dataset_id: str, doc_id: str):
                 index_stats = pc_client.describe_index(index_names[0])
                 dimension = index_stats.dimension
             except Exception:
-                dimension = 1024  # Default to Cohere dimension
+                dimension = 1536  # Default to OpenAI dimension
             
             try:
                 dummy_vector = [0.0] * dimension
@@ -233,14 +233,14 @@ def _retrieve_all_document_chunks(dataset_id: str, doc_id: str):
                 print(f"Exception during chunk retrieval: {e}")
         
         if not all_chunks:
-            print(f"❌ No chunks found for document")
+            print(f"[ERROR] No chunks found for document")
             return None, None
         
         # Combine all chunk texts in order
         combined_text = '\n\n'.join([chunk['text'] for chunk in all_chunks])
         first_metadata = all_chunks[0]['metadata'] if all_chunks else {}
         
-        print(f"✅ Retrieved {len(all_chunks)} chunks, total length: {len(combined_text)} characters")
+        print(f"[SUCCESS] Retrieved {len(all_chunks)} chunks, total length: {len(combined_text)} characters")
         
         return combined_text, first_metadata
         
@@ -264,8 +264,8 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
         return None, None
     
     try:
-        # Check gpaas-demo-index first, then fallback to gpaas-index and env var
-        index_names = ["gpaas-demo-index", "gpaas-index"]
+        # Check gpaas-index first, then fallback to gpaas-index and env var
+        index_names = ["gpaas-index", "gpaas-index"]
         env_index = os.getenv("PINECONE_INDEX")
         if env_index and env_index not in index_names:
             index_names.insert(0, env_index)
@@ -321,7 +321,7 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
                             response = index.fetch(ids=[id_var], namespace=ns)
                             print(f"Fetch response for id '{id_var}': {response}")
                             if response and hasattr(response, 'vectors') and response.vectors and id_var in response.vectors:
-                                print(f"✅ Found document with ID '{id_var}' in namespace: {ns} (index: {index_name})")
+                                print(f"[SUCCESS] Found document with ID '{id_var}' in namespace: {ns} (index: {index_name})")
                                 vector_data = response.vectors[id_var]
                                 metadata = vector_data.get('metadata', {}) if hasattr(vector_data, 'get') else getattr(vector_data, 'metadata', {})
                                 
@@ -337,10 +337,10 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
                                     document_text = getattr(metadata, 'chunk_text', '') or getattr(metadata, 'text', '') or getattr(metadata, 'content', '')
                                 
                                 if document_text:
-                                    print(f"✅ Found text content, length: {len(document_text)} characters")
+                                    print(f"[SUCCESS] Found text content, length: {len(document_text)} characters")
                                     return document_text, metadata
                                 else:
-                                    print(f"⚠️ Document found but no text content in metadata fields (chunk_text, text, content)")
+                                    print(f"[WARNING] Document found but no text content in metadata fields (chunk_text, text, content)")
                                     print(f"Available metadata: {metadata}")
                                     # Continue searching in case there's a better match
                                     continue
@@ -349,13 +349,13 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
                             continue
             
             # If direct ID fetch failed, try searching by source path in metadata
-            print(f"❌ Direct ID lookup failed. Trying metadata search by source path...")
+            print(f"[ERROR] Direct ID lookup failed. Trying metadata search by source path...")
             for index_name in index_names:
                 index = pc_client.Index(index_name)
                 for ns in namespace_map.values():
                     try:
                         # Create a dummy vector for query (all zeros)
-                        dimension = 1024  # Assuming Cohere embeddings
+                        dimension = 1536  # Using OpenAI embeddings
                         dummy_vector = [0.0] * dimension
                         
                         # Search by source metadata filter
@@ -369,7 +369,7 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
                         
                         if query_result and query_result.matches and len(query_result.matches) > 0:
                             match = query_result.matches[0]
-                            print(f"✅ Found document by source path in namespace: {ns} (index: {index_name})")
+                            print(f"[SUCCESS] Found document by source path in namespace: {ns} (index: {index_name})")
                             print(f"   Matched ID: {match.id}")
                             metadata = match.metadata if hasattr(match, 'metadata') else {}
                             
@@ -379,13 +379,13 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
                                 document_text = metadata.get('chunk_text') or metadata.get('text') or metadata.get('content') or ''
                             
                             if document_text:
-                                print(f"✅ Found text content, length: {len(document_text)} characters")
+                                print(f"[SUCCESS] Found text content, length: {len(document_text)} characters")
                                 return document_text, metadata
                     except Exception as e:
                         print(f"Exception during metadata search: {e}")
                         continue
             
-            print(f"❌ Document not found in any namespace or index with any ID variation or source path")
+            print(f"[ERROR] Document not found in any namespace or index with any ID variation or source path")
             return None, None
         
         # Use specific namespace
@@ -420,8 +420,8 @@ def _retrieve_document_by_id(dataset_id: str, doc_id: str):
 def embed_texts(texts: List[str]) -> List[List[float]]:
     """Generate embeddings for a list of texts using the configured provider.
     
-    Uses AWS Bedrock Titan Embeddings V2 (1024 dimensions) by default,
-    or OpenAI text-embedding-ada-002 (1536 dimensions) if LLM_PROVIDER=openai.
+    Uses OpenAI text-embedding-ada-002 (1536 dimensions) when LLM_PROVIDER=openai,
+    or AWS Bedrock Titan Embeddings V2 (1024 dimensions) when LLM_PROVIDER=bedrock.
     Falls back to random embeddings if both providers are unavailable.
     
     Args:

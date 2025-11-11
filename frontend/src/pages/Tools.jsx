@@ -29,7 +29,7 @@ function Tools() {
 
   // Data deletion states
   const [deleteNamespace, setDeleteNamespace] = useState('');
-  const [deleteIndex, setDeleteIndex] = useState('gpaas-demo-index');
+  const [deleteIndex, setDeleteIndex] = useState('gpaas-index');
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [deleteResult, setDeleteResult] = useState('');
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -70,7 +70,7 @@ function Tools() {
     setSummaryLoading(true);
     try {
       // Always use 'auto' to let backend search all datasets
-      console.log('🔍 Document Summarization Debug:');
+      console.log('[DEBUG] Document Summarization Debug:');
       console.log('  Document ID:', docId.trim());
       console.log('  Using auto-detection across all datasets');
       
@@ -79,10 +79,10 @@ function Tools() {
         doc_id: docId.trim(),
       });
       
-      console.log('✅ Summary response:', res.data);
+      console.log('[DEBUG] Summary response:', res.data);
       setSummary(res.data.summary);
     } catch (e) {
-      console.error('❌ Summary error:', e);
+      console.error('[ERROR] Summary error:', e);
       console.error('  Error response:', e.response?.data);
       console.error('  Error message:', e.message);
       setSummary('Failed to generate summary: ' + (e.response?.data?.detail || e.message));
@@ -183,7 +183,7 @@ function Tools() {
                 )}
               </h2>
               <p className="text-gray-600 text-sm mb-4">Ingest SEC EDGAR filings into vector databases for semantic search and analysis.</p>
-              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'ingestion' ? '✓ Selected' : 'Select Tool'}</div>
+              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'ingestion' ? 'Selected' : 'Select Tool'}</div>
             </div>
 
             <div 
@@ -215,7 +215,7 @@ function Tools() {
                 )}
               </h2>
               <p className="text-gray-600 text-sm mb-4">Delete Pinecone namespaces to remove data from the vector database.</p>
-              <div className="text-red-700 font-medium text-sm">{selectedTool === 'deletion' ? '✓ Selected' : 'Select Tool'}</div>
+              <div className="text-red-700 font-medium text-sm">{selectedTool === 'deletion' ? 'Selected' : 'Select Tool'}</div>
             </div>
 
             <div 
@@ -233,7 +233,7 @@ function Tools() {
               </div>
               <h2 className="text-xl font-semibold text-gray-900 mb-2">Document Summarization</h2>
               <p className="text-gray-600 text-sm mb-4">Generate concise summaries of financial documents using advanced AI.</p>
-              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'summarization' ? '✓ Selected' : 'Select Tool'}</div>
+              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'summarization' ? 'Selected' : 'Select Tool'}</div>
             </div>
 
             <div 
@@ -251,7 +251,7 @@ function Tools() {
               </div>
               <h2 className="text-xl font-semibold text-gray-900 mb-2">Platform Assistant</h2>
               <p className="text-gray-600 text-sm mb-4">Ask questions about the platform, datasets, metrics, and system capabilities.</p>
-              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'assistant' ? '✓ Selected' : 'Select Tool'}</div>
+              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'assistant' ? 'Selected' : 'Select Tool'}</div>
             </div>
           </div>
 
@@ -371,12 +371,12 @@ function Tools() {
                 <h4 className="text-sm font-semibold text-gray-700 mb-3">Example Questions</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {[
-                    "What datasets are available in the platform?",
+                    "What is GPaaS? What are its capabilities?",
+                    "Which pre-vectorized datasets are available in the platform?",
                     "How many SEC filings do we have for Apple?",
-                    "What are the available workflows and their purposes?",
-                    "Show me the system metrics and performance statistics",
-                    "What RAGAS evaluation metrics are being tracked?",
-                    "How does the MD&A Analysis workflow work?"
+                    "What are the available workflows and their purpose",
+                    "Which evaluation metrics are being tracked?",
+                    "How does the Data Ingestion tool work?"
                   ].map((question, idx) => (
                     <button
                       key={idx}
@@ -596,7 +596,7 @@ function Tools() {
                       type="text"
                       value={deleteIndex}
                       onChange={(e) => setDeleteIndex(e.target.value)}
-                      placeholder="gpaas-demo-index"
+                      placeholder="gpaas-index"
                       className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-red-600 focus:ring-4 focus:ring-red-500/20 transition-all duration-300"
                     />
                   </div>
@@ -650,11 +650,11 @@ function Tools() {
                         confirmation: deleteConfirmation
                       });
                       
-                      setDeleteResult(`✓ Success: ${res.data.message}\n\nVectors deleted: ${res.data.vectors_deleted}`);
+                      setDeleteResult(`SUCCESS: ${res.data.message}\n\nVectors deleted: ${res.data.vectors_deleted}`);
                       setDeleteNamespace('');
                       setDeleteConfirmation('');
                     } catch (err) {
-                      setDeleteResult(`✗ Error: ${err.response?.data?.detail || err.message}`);
+                      setDeleteResult(`ERROR: ${err.response?.data?.detail || err.message}`);
                     } finally {
                       setDeleteLoading(false);
                     }
@@ -667,12 +667,12 @@ function Tools() {
 
                 {deleteResult && (
                   <div className={`mt-4 p-4 border-l-4 rounded-xl ${
-                    deleteResult.includes('✓') 
+                    deleteResult.includes('SUCCESS') 
                       ? 'bg-green-50 border-green-600' 
                       : 'bg-red-50 border-red-600'
                   }`}>
                     <h4 className={`font-semibold mb-2 ${
-                      deleteResult.includes('✓') ? 'text-green-900' : 'text-red-900'
+                      deleteResult.includes('SUCCESS') ? 'text-green-900' : 'text-red-900'
                     }`}>
                       Deletion Result
                     </h4>

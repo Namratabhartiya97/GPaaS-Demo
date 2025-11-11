@@ -1,34 +1,11 @@
-"""Query service API for the GPaaS demo.
-
-This FastAPI application exposes endpoints to list datasets and workflows and
-execute AI workflows.  It uses Pinecone for vector storage and OpenAI or
-Amazon Bedrock for embeddings and LLM responses.  The service does not
-rely on LangChain; instead it orchestrates retrieval and generation
-manually.
-
-Key endpoints:
-
-* ``GET /datasets`` – return all available datasets and their metadata.
-* ``GET /datasets/{dataset_id}`` – return a single dataset by ID.
-* ``GET /datasets/{dataset_id}/workflows`` – return the workflows for a
-  dataset.
-* ``POST /workflows/{dataset_id}/{workflow_id}`` – run a workflow.  The
-  request body should include a ``question`` string.  The response
-  contains the answer, sources and agent chain.
-* ``POST /summarize_document`` – summarise a document by dataset and
-  document ID.
-* ``POST /generate_sql`` – generate an SQL query from a natural language
-  description.
-"""
-
-from __future__ import annotations
-
+from fastapi import Query
 import os
 import csv
 import io
 import json
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta
+
 
 # Load environment variables from .env file
 from dotenv import load_dotenv
@@ -42,7 +19,7 @@ try:
 except ImportError:
     AWS_AVAILABLE = False
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
@@ -52,9 +29,22 @@ from ..common.embeddings import (
     embed_texts,
     generate_rag_answer,
     summarize_document,
-    generate_sql as _generate_sql,
+    _retrieve_document_by_id,
 )
 from ..common.agents import WorkflowOrchestrator
+from ..common.swarm_agents import SwarmOrchestrator
+
+app = FastAPI(title="GPaaS Query Service")
+
+# Enable CORS for frontend
+origins = ["*"]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Pinecone integration
 try:
@@ -62,6 +52,9 @@ try:
     PINECONE_AVAILABLE = True
 except ImportError:
     PINECONE_AVAILABLE = False
+
+# Pinecone index name - from environment or default
+PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
 
 
 class DatasetInfo(BaseModel):
@@ -81,11 +74,12 @@ class WorkflowInfo(BaseModel):
     title: str
     description: str
     agents: List[str]
+    sample_questions: Optional[List[str]] = []
 
 
 class WorkflowRunRequest(BaseModel):
     question: str
-    top_k: Optional[int] = 3
+    top_k: Optional[int] = 5  # Return top 5 most relevant documents
 
 
 class Source(BaseModel):
@@ -98,27 +92,37 @@ class Source(BaseModel):
     metadata: Optional[Dict[str, Any]] = None
 
 
+class AgentExecution(BaseModel):
+    agent: str
+    status: str
+    details: Optional[Dict[str, Any]] = None
+
+
 class WorkflowRunResponse(BaseModel):
     answer: str
     sources: List[Source]
-    agents: List[str]
+    agents: List[str]  # Keep for backward compatibility
+    agent_execution: Optional[List[AgentExecution]] = None  # Detailed agent execution data
+    metrics: Optional[Dict[str, Any]] = None  # Evaluation metrics
 
 
 class SummarizeDocumentRequest(BaseModel):
-    dataset_id: str
-    doc_id: str
+    # Make dataset_id and doc_id optional to support chunk_id-only requests
+    dataset_id: Optional[str] = 'auto'
+    doc_id: Optional[str] = None
+    chunk_id: Optional[str] = None
 
 
 class SummarizeDocumentResponse(BaseModel):
     summary: str
 
 
-class SQLGeneratorRequest(BaseModel):
-    query: str
+class PlatformAssistantRequest(BaseModel):
+    question: str
 
 
-class SQLGeneratorResponse(BaseModel):
-    sql: str
+class PlatformAssistantResponse(BaseModel):
+    answer: str
 
 
 app = FastAPI(title="GPaaS Query Service")
@@ -390,14 +394,95 @@ def get_pinecone_client():
         return None
 
 
+def _generate_platform_answer(question: str, context: str) -> str:
+    """Generate a comprehensive platform answer using configured LLM provider (Bedrock or OpenAI).
+    
+    This function is specifically designed for the Platform Assistant to provide
+    detailed, accurate answers based on real platform data.
+    """
+    try:
+        from backend.common.embeddings import _call_llm_chat, LLM_PROVIDER
+        
+        if LLM_PROVIDER == "openai" and not os.getenv("OPENAI_API_KEY"):
+            return """OpenAI API key not configured. Please set the OPENAI_API_KEY environment variable.
+
+However, here are some key platform facts:
+- Vector Database: Pinecone with SEC filings from NVDA, MSFT, AAPL, TSLA, GOOG
+- Microservices: Query Service (8005), Ingestion Service (8001)
+- Frontend: React 18 with Tailwind CSS on port 5173
+- 4 User Roles: Admin, Data Owner, Business User, Auditor
+- 6 Divisions: Sales & Trading, Research, Risk Management, Compliance, Operations, Asset & Wealth Management"""
+        
+        if LLM_PROVIDER == "bedrock" and (not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY")):
+            return """AWS credentials not configured. Please set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+
+However, here are some key platform facts:
+- Vector Database: Pinecone with SEC filings from NVDA, MSFT, AAPL, TSLA, GOOG
+- Microservices: Query Service (8005), Ingestion Service (8001)
+- Frontend: React 18 with Tailwind CSS on port 5173
+- 4 User Roles: Admin, Data Owner, Business User, Auditor
+- 6 Divisions: Sales & Trading, Research, Risk Management, Compliance, Operations, Asset & Wealth Management"""
+        
+        # Build comprehensive system prompt with full context
+        system_prompt = f"""You are the Platform Assistant for GPaaS (Generative AI Platform as a Service).
+
+Your role is to provide accurate, detailed, technical answers to questions about the platform using ONLY the real data provided below.
+
+{context}
+
+CRITICAL RULES:
+1. Answer using ONLY facts from the context above - cite specific numbers, names, metrics
+2. If asked about counts, costs, or metrics, use EXACT numbers from the data
+3. Be comprehensive - provide 200-400 words for complex topics, 100-200 for specific questions
+4. Structure answers clearly with headings, sections, and bullet points where appropriate
+5. Be technical and precise - users are technical professionals
+6. Do NOT invent information or make assumptions beyond the provided data
+7. If information is not in the context, explicitly state "This information is not currently available"
+8. Do NOT use emojis or overly casual language
+9. When listing items, provide complete information (e.g., all 6 divisions with their details, not just examples)
+10. For "how many" questions, provide exact totals plus breakdowns
+11. NEVER add notes, disclaimers, or meta-commentary (e.g., "Note: While...", "Disclaimer:"). Just answer the question directly."""
+
+        user_prompt = f"""Question: {question}
+
+Provide a detailed, accurate answer based on the platform data in the system context."""
+
+        # Call LLM (Bedrock Claude or OpenAI) with proper parameters for comprehensive responses
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt}
+        ]
+        
+        return _call_llm_chat(messages, max_tokens=1500)
+        
+    except Exception as e:
+        print(f"Error generating platform answer: {e}")
+        import traceback
+        traceback.print_exc()
+        
+        return f"""Error generating answer: {str(e)}
+
+Key Platform Information:
+- Vector Database: Pinecone with multi-namespace architecture
+- Pre-loaded Datasets: SEC filings from AAPL, MSFT, GOOG, NVDA, TSLA (Jan-Oct 2025)
+- Microservices: Query Service (port 8005), Ingestion Service (port 8001), Frontend (port 5173)
+- Technology: FastAPI backend, React 18 frontend, AWS Bedrock (Claude 3.5 Sonnet, Titan Embeddings V2)
+- Workflows: Financial Analysis, Risk Assessment, MD&A Analysis, Document Q&A
+- Governance: 4 roles across 6 divisions with 207 total users
+- AWS Infrastructure: 18 accounts, ~$47K monthly cost
+
+Please try rephrasing your question."""
+
+
 def get_real_dataset_stats():
+
     """Get real statistics from Pinecone index."""
     pc = get_pinecone_client()
     if not pc:
         return None
     
     try:
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
         index = pc.Index(index_name)
         stats = index.describe_index_stats()
         
@@ -421,16 +506,16 @@ def get_real_dataset_stats():
 
 
 def enhance_datasets_with_real_data():
-    """Enhance stub dataset data with real Pinecone statistics."""
-    stub_datasets = ds.get_datasets()
+    """Enhance dataset definitions with real-time Pinecone statistics."""
+    base_datasets = ds.get_datasets()
     real_stats = get_real_dataset_stats()
     
     if not real_stats:
-        # Return original stub data if Pinecone not available
-        return stub_datasets
+        # Return original data if Pinecone not available
+        return base_datasets
     
     enhanced_datasets = []
-    for dataset in stub_datasets:
+    for dataset in base_datasets:
         enhanced = dataset.copy()
         namespace = dataset.get('namespace', '')
         
@@ -520,31 +605,43 @@ def _get_default_workflows_for_namespace(namespace: str) -> list:
                 "id": "financial_analysis",
                 "title": "Financial Analysis",
                 "description": "Analyze financial metrics and performance from SEC filings",
-                "agents": ["Retrieval Agent", "Analysis Agent", "Summary Agent"]
+                "agents": ["Data Retrieval Specialist", "Metrics Analyst", "Senior Financial Analyst", "Research Synthesizer"],
+                "sample_questions": [
+                    "What were the company's total net revenues for the most recent fiscal year?",
+                    "How did gross profit and gross margin change compared to the prior year?",
+                    "What were the operating income and operating expenses for the year?",
+                    "What were research and development expenses as a percentage of revenue?",
+                    "What was the company's cash and cash equivalents position at year end?"
+                ]
             },
             {
                 "id": "risk_assessment", 
                 "title": "Risk Assessment",
                 "description": "Identify and categorize business risks from filings",
-                "agents": ["Document Parser", "Risk Analyzer", "Report Generator"]
-            }
-        ]
-    elif 'research' in namespace:
-        return [
-            {
-                "id": "research_synthesis",
-                "title": "Research Synthesis",
-                "description": "Synthesize academic research papers and extract key insights",
-                "agents": ["Paper Retriever", "Content Analyzer", "Trend Synthesizer", "Insight Generator"]
+                "agents": ["Data Retrieval Specialist", "Metrics Analyst", "Risk Assessment Specialist", "Research Synthesizer"],
+                "sample_questions": [
+                    "What are the principal risks and uncertainties disclosed in Item 1A Risk Factors?",
+                    "What cybersecurity risks and information security threats are identified?",
+                    "What supply chain, manufacturing, or operational risks are mentioned?",
+                    "What legal proceedings or regulatory matters are disclosed?",
+                    "What market competition and competitive pressure risks does the company face?"
+                ]
             }
         ]
     else:
+        # Default workflows for other namespaces
         return [
             {
-                "id": "document_qa",
-                "title": "Document Q&A",
-                "description": "Ask questions about documents in this namespace",
-                "agents": ["Retrieval Agent", "QA Agent", "Response Generator"]
+                "id": "financial_analysis",
+                "title": "Financial Analysis",
+                "description": "Analyze documents in this namespace",
+                "agents": ["Data Retrieval Specialist", "Content Analyzer", "Research Synthesizer"]
+            },
+            {
+                "id": "risk_assessment",
+                "title": "Risk Assessment",
+                "description": "Identify risks from documents in this namespace",
+                "agents": ["Data Retrieval Specialist", "Risk Analyst", "Research Synthesizer"]
             }
         ]
 
@@ -566,11 +663,175 @@ def list_workflows(dataset_id: str) -> List[WorkflowInfo]:
     return [WorkflowInfo(**w) for w in d.get("workflows", [])]
 
 
+@app.get("/datasets/{dataset_id}/documents")
+def list_documents(dataset_id: str, limit: int = Query(100)):
+    """Return all document IDs for a given dataset/namespace from Pinecone."""
+    if not PINECONE_AVAILABLE:
+        raise HTTPException(status_code=503, detail="Pinecone not available")
+    pinecone = get_pinecone_client()
+    index = pinecone.Index(PINECONE_INDEX_NAME)
+    try:
+        # Get index dimension dynamically from stats
+        stats = index.describe_index_stats()
+        dimension = stats.get('dimension', 1024)
+        
+        # Get namespace stats for total vector count
+        namespace_stats = stats.get('namespaces', {}).get(dataset_id, {})
+        total_vectors = namespace_stats.get('vector_count', 0)
+        
+        # Use a simple approach: query with a generic embedding
+        # Generate a random but consistent vector (not all zeros)
+        import random
+        random.seed(42)  # Consistent seed for reproducible results
+        query_vector = [random.uniform(-0.01, 0.01) for _ in range(dimension)]
+        
+        # Query Pinecone to get document IDs
+        results = index.query(
+            vector=query_vector,
+            top_k=min(limit, 10000),  # Pinecone max
+            namespace=dataset_id,
+            include_metadata=False  # We only need IDs
+        )
+        
+        # Extract unique document IDs
+        document_ids = []
+        seen_ids = set()
+        
+        for match in results.get('matches', []):
+            doc_id = match.get('id')
+            if doc_id and doc_id not in seen_ids:
+                document_ids.append(doc_id)
+                seen_ids.add(doc_id)
+        
+        return {
+            "documents": document_ids,
+            "namespace": dataset_id,
+            "total_vectors": total_vectors,
+            "retrieved": len(document_ids)
+        }
+    except Exception as e:
+        print(f"Error listing documents for namespace {dataset_id}: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Error listing documents: {str(e)}")
+
+
+def _generate_hypothetical_document(question: str) -> str:
+    """Generate a hypothetical answer that matches document style.
+    
+    Instead of boosting scores, we match the query to how information appears in SEC filings.
+    """
+    from backend.common.embeddings import _call_llm_chat
+    
+    prompt = f"""You are analyzing SEC 10-K filings. Given this question, write a 2-3 sentence response in the exact style and language used in SEC filings - formal, detailed, with specific numbers and business terminology.
+
+Question: {question}
+
+Write as if you're quoting directly from the Management's Discussion & Analysis section:"""
+    
+    try:
+        hypothetical = _call_llm_chat(
+            system_prompt="You are an SEC filing document. Write in formal business language with specific financial details.",
+            user_message=prompt,
+            temperature=0.1,  # Very low for consistency with filing style
+            max_tokens=120
+        )
+        
+        if hypothetical:
+            return hypothetical
+    except Exception as e:
+        print(f"HyDE generation failed: {e}")
+    
+    return question
+
+
+def _enhance_query(question: str) -> str:
+    """Enhance query to match SEC filing language and terminology.
+    
+    Focus on terms that actually appear in financial documents.
+    """
+    # SEC filing specific terms - based on how content actually appears
+    enhancements = {
+        'ai': 'artificial intelligence AI machine learning technology',
+        'revenue': 'revenue sales net revenues product revenue service revenue',
+        'profit': 'operating income net income gross profit earnings',
+        'growth': 'increase growth percentage year-over-year',
+        'risk': 'risk factors uncertainties challenges',
+        'cloud': 'cloud services Azure infrastructure',
+        'strategy': 'strategic focus priorities initiatives',
+        'investment': 'capital expenditures investments spending',
+        'customer': 'customers users clients subscriber',
+        'product': 'products services offerings solutions',
+    }
+    
+    enhanced = question
+    question_lower = question.lower()
+    
+    # Only add relevant expansions
+    for term, expansion in enhancements.items():
+        if term in question_lower:
+            enhanced += f" {expansion}"
+    
+    return enhanced
+
+
+def _calculate_retrieval_metrics(sources: List[Dict[str, Any]], top_k: int = 10) -> Dict[str, Any]:
+    """Calculate evaluation metrics for retrieval quality."""
+    if not sources:
+        return {
+            "total_retrieved": 0,
+            "avg_relevance_score": 0.0,
+            "precision_at_k": 0.0,
+            "high_quality_ratio": 0.0,
+            "context_coverage": 0.0
+        }
+    
+    scores = [src.get("score", 0) for src in sources]
+    
+    # Calculate precision@k (ratio of relevant results)
+    # Consider ≥0.60 as relevant (medium+ confidence)
+    relevant_count = sum(1 for s in scores if s >= 0.60)
+    precision_at_k = relevant_count / len(sources) if sources else 0.0
+    
+    # High quality ratio (≥0.70 threshold)
+    high_quality_count = sum(1 for s in scores if s >= 0.70)
+    high_quality_ratio = high_quality_count / len(sources) if sources else 0.0
+    
+    # Context coverage (how well top results cover the query)
+    # Higher avg score = better coverage
+    avg_score = sum(scores) / len(scores) if scores else 0.0
+    context_coverage = min(avg_score / 0.80, 1.0)  # Normalize to 80% target
+    
+    # Score distribution for transparency
+    excellent = sum(1 for s in scores if s >= 0.80)
+    good = sum(1 for s in scores if 0.70 <= s < 0.80)
+    fair = sum(1 for s in scores if 0.60 <= s < 0.70)
+    poor = sum(1 for s in scores if s < 0.60)
+    
+    metrics = {
+        "total_retrieved": len(sources),
+        "avg_relevance_score": round(avg_score, 4),
+        "min_score": round(min(scores), 4) if scores else 0.0,
+        "max_score": round(max(scores), 4) if scores else 0.0,
+        "precision_at_k": round(precision_at_k, 4),
+        "high_quality_ratio": round(high_quality_ratio, 4),
+        "context_coverage": round(context_coverage, 4),
+        "score_distribution": {
+            "excellent": {"count": excellent, "threshold": "≥80%"},
+            "good": {"count": good, "threshold": "70-79%"},
+            "fair": {"count": fair, "threshold": "60-69%"},
+            "poor": {"count": poor, "threshold": "<60%"}
+        }
+    }
+    
+    return metrics
+
+
 def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
-    """Retrieve the most relevant context strings from Pinecone."""
+    """Retrieve the most relevant context strings from Pinecone using HyDE."""
     pc = get_pinecone_client()
     if not pc:
-        print("Pinecone client not available, returning stub contexts")
+        print("Pinecone client not available, returning fallback contexts")
         return [
             "Operating expenses increased 13% driven by investments in AI",
             "Gross margin percentage increased due to higher‑margin businesses",
@@ -589,39 +850,66 @@ def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
             print(f"No namespace found for dataset {dataset_id}")
             return ["Error: No namespace configured for this dataset"]
         
-        # Embed the question
         from ..common.embeddings import embed_texts
-        embeddings = embed_texts([question])
-        if not embeddings or not embeddings[0]:
-            print("Failed to generate embeddings for question")
+        
+        # Use HyDE: Generate hypothetical document that matches SEC filing style
+        hypothetical_doc = _generate_hypothetical_document(question)
+        
+        print(f"\n{'='*60}")
+        print(f"Original question: {question}")
+        print(f"HyDE (matches filing style): {hypothetical_doc}")
+        print(f"{'='*60}\n")
+        
+        # Embed the hypothetical document
+        embeddings = embed_texts([hypothetical_doc])
+        
+        if not (embeddings and embeddings[0]):
+            print("Failed to generate embeddings")
             return ["Error: Could not embed question"]
         
-        question_vector = embeddings[0]
-        
-        # Query Pinecone
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
+        # Query Pinecone once with HyDE embedding
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
         index = pc.Index(index_name)
         
-        # Perform vector search
         results = index.query(
-            vector=question_vector,
+            vector=embeddings[0],
             top_k=top_k,
             namespace=namespace,
             include_metadata=True
         )
         
-        # Extract text content from matches
+        # Extract text content and log scores
         contexts = []
-        for match in results.matches:
+        print(f"Retrieved {len(results.matches)} chunks:\n")
+        
+        for i, match in enumerate(results.matches, 1):
+            score = match.score
+            
+            # Score interpretation
+            if score >= 0.60:
+                quality = "GOOD"
+            elif score >= 0.50:
+                quality = "ACCEPTABLE"
+            else:
+                quality = "LOW"
+            
+            print(f"{i}. {quality} Score: {score:.4f}")
+            
             if match.metadata:
-                # Try different text fields that might contain the content
-                text = match.metadata.get('text', 
-                       match.metadata.get('content', 
-                       match.metadata.get('chunk_text',
+                text = match.metadata.get('chunk_text', 
+                       match.metadata.get('text',
+                       match.metadata.get('content',
                        str(match.metadata))))
+                
+                # Show preview
+                preview = text[:150].replace('\n', ' ')
+                print(f"   Preview: {preview}...")
+                
                 contexts.append(text)
             else:
                 contexts.append(f"Document ID: {match.id}")
+        
+        print()
         
         if not contexts:
             return ["No relevant documents found in the vector database"]
@@ -630,26 +918,28 @@ def _retrieve_contexts(dataset_id: str, question: str, top_k: int) -> List[str]:
         
     except Exception as e:
         print(f"Error retrieving contexts: {e}")
+        import traceback
+        traceback.print_exc()
         return [f"Error: Could not process your query. Please try again. ({str(e)})"]
 
 
 def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> List[Dict[str, Any]]:
-    """Retrieve detailed context information from Pinecone including metadata."""
+    """Retrieve detailed context information from Pinecone with improved scoring."""
     pc = get_pinecone_client()
     if not pc:
-        print("Pinecone client not available, returning stub contexts")
+        print("Pinecone client not available, returning fallback contexts")
         return [
             {
                 "text": "Operating expenses increased 13% driven by investments in AI",
-                "document_id": "stub_doc_1",
-                "score": 0.95,
+                "document_id": "fallback_doc_1",
+                "score": 0.55,
                 "namespace": dataset_id,
                 "metadata": {"title": "Q3 Earnings Report", "section": "Financial Highlights"}
             },
             {
                 "text": "Gross margin percentage increased due to higher‑margin businesses",
-                "document_id": "stub_doc_2", 
-                "score": 0.92,
+                "document_id": "fallback_doc_2", 
+                "score": 0.53,
                 "namespace": dataset_id,
                 "metadata": {"title": "Q3 Earnings Report", "section": "Performance Metrics"}
             }
@@ -665,21 +955,28 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
         if not namespace:
             return [{"text": "Error: No namespace configured", "document_id": "error", "score": 0, "namespace": "", "metadata": {}}]
         
-        # Embed the question
         from ..common.embeddings import embed_texts
-        embeddings = embed_texts([question])
-        if not embeddings or not embeddings[0]:
+        
+        # Use HyDE: Generate hypothetical document that matches SEC filing style
+        hypothetical_doc = _generate_hypothetical_document(question)
+        
+        print(f"\n{'='*60}")
+        print(f"Original question: {question}")
+        print(f"HyDE (matches filing style): {hypothetical_doc}")
+        print(f"{'='*60}\n")
+        
+        # Embed the hypothetical document
+        embeddings = embed_texts([hypothetical_doc])
+        
+        if not (embeddings and embeddings[0]):
             return [{"text": "Error: Could not embed question", "document_id": "error", "score": 0, "namespace": namespace, "metadata": {}}]
         
-        question_vector = embeddings[0]
-        
-        # Query Pinecone
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
+        # Query Pinecone once with HyDE embedding
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
         index = pc.Index(index_name)
         
-        # Perform vector search
         results = index.query(
-            vector=question_vector,
+            vector=embeddings[0],
             top_k=top_k,
             namespace=namespace,
             include_metadata=True
@@ -687,30 +984,57 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
         
         # Extract detailed information from matches
         detailed_contexts = []
-        for match in results.matches:
+        print(f"Retrieved {len(results.matches)} chunks:\n")
+        
+        for i, match in enumerate(results.matches, 1):
+            score = match.score
+            
+            # Score interpretation for Bedrock Titan V2
+            if score >= 0.60:
+                quality = "GOOD"
+            elif score >= 0.50:
+                quality = "ACCEPTABLE"
+            else:
+                quality = "LOW"
+            
+            print(f"{i}. {quality} Score: {score:.4f}")
+            
             text_content = ""
             if match.metadata:
-                text_content = match.metadata.get('text', 
-                              match.metadata.get('content', 
-                              match.metadata.get('chunk_text',
+                text_content = match.metadata.get('chunk_text',
+                              match.metadata.get('text', 
+                              match.metadata.get('content',
                               str(match.metadata))))
+                
+                # Show preview
+                preview = text_content[:150].replace('\n', ' ')
+                print(f"   Preview: {preview}...")
             else:
                 text_content = f"Document ID: {match.id}"
             
-            # Extract document info from ID if possible
-            doc_parts = match.id.split('_')
-            chunk_id = doc_parts[-1] if len(doc_parts) > 1 else match.id
-            doc_id = '_'.join(doc_parts[:-1]) if len(doc_parts) > 1 else match.id
+            # Extract document info from ID
+            # The full match.id is the chunk_id (e.g., data\AAPL\...\full-submission.txt_e9dbea90)
+            chunk_id = match.id
+            
+            # Find the last underscore to separate document from chunk hash
+            last_underscore_idx = match.id.rfind('_')
+            if last_underscore_idx != -1:
+                doc_id = match.id[:last_underscore_idx]
+            else:
+                doc_id = match.id
             
             context_info = {
                 "text": text_content,
                 "document_id": doc_id,
                 "chunk_id": chunk_id,
-                "score": round(match.score, 4),
+                "score": round(score, 4),  # Natural score from Pinecone
+                "original_score": round(score, 4),  # Same as score (no boosting)
                 "namespace": namespace,
                 "metadata": match.metadata or {}
             }
             detailed_contexts.append(context_info)
+        
+        print()
         
         if not detailed_contexts:
             return [{"text": "No relevant documents found", "document_id": "none", "score": 0, "namespace": namespace, "metadata": {}}]
@@ -719,6 +1043,8 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
         
     except Exception as e:
         print(f"Error retrieving detailed contexts: {e}")
+        import traceback
+        traceback.print_exc()
         return [{"text": f"Error: {str(e)}", "document_id": "error", "score": 0, "namespace": "", "metadata": {}}]
 
 
@@ -728,7 +1054,10 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
     summary="Run a workflow on a dataset",
 )
 def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> WorkflowRunResponse:
-    d = ds.get_dataset(dataset_id)
+    # Get dataset from real Pinecone namespaces (includes dynamic workflows)
+    real_datasets = get_real_pinecone_namespaces()
+    d = next((ds for ds in real_datasets if ds["id"] == dataset_id), None)
+    
     if d is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
     wf = next((w for w in d.get("workflows", []) if w["id"] == workflow_id), None)
@@ -739,7 +1068,7 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> 
     pc = get_pinecone_client()
     if not pc:
         # Fallback to old implementation if Pinecone not available
-        detailed_contexts = _retrieve_detailed_contexts(dataset_id, req.question, req.top_k or 3)
+        detailed_contexts = _retrieve_detailed_contexts(dataset_id, req.question, req.top_k or 5)
         contexts = [ctx["text"] for ctx in detailed_contexts]
         answer = generate_rag_answer(req.question, contexts)
         sources: List[Source] = []
@@ -765,22 +1094,44 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> 
             ))
         return WorkflowRunResponse(answer=answer, sources=sources, agents=wf["agents"])
     
-    # Use real agent workflow
+    # Use Swarm agent workflow for enhanced orchestration
     try:
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
-        orchestrator = WorkflowOrchestrator(pc, index_name)
+        index_name = os.getenv("PINECONE_INDEX", "gpaas-demo-index")
+        use_swarm = os.getenv("USE_SWARM", "true").lower() == "true"
         
-        # Prepare initial context
-        context = {
-            "question": req.question,
-            "namespace": d.get("namespace"),
-            "top_k": req.top_k or 5,
-            "dataset_id": dataset_id,
-            "workflow_id": workflow_id
-        }
-        
-        # Run the workflow with real agents
-        result_context = orchestrator.run_workflow(workflow_id, context)
+        if use_swarm:
+            # Use Swarm orchestration
+            print(f"[Swarm] Initializing Swarm orchestrator for workflow: {workflow_id}")
+            swarm_orchestrator = SwarmOrchestrator(pc, index_name)
+            
+            # Prepare initial context
+            context = {
+                "question": req.question,
+                "namespace": d.get("namespace"),
+                "top_k": req.top_k or 5,
+                "dataset_id": dataset_id,
+                "workflow_id": workflow_id
+            }
+            
+            # Run the workflow with Swarm plugins
+            result_context = swarm_orchestrator.run_workflow(workflow_id, context)
+            
+        else:
+            # Use legacy orchestration
+            print(f"[Legacy] Using legacy orchestrator for workflow: {workflow_id}")
+            orchestrator = WorkflowOrchestrator(pc, index_name)
+            
+            # Prepare initial context
+            context = {
+                "question": req.question,
+                "namespace": d.get("namespace"),
+                "top_k": req.top_k or 5,
+                "dataset_id": dataset_id,
+                "workflow_id": workflow_id
+            }
+            
+            # Run the workflow with real agents
+            result_context = orchestrator.run_workflow(workflow_id, context)
         
         # Check for errors
         if result_context.get("error"):
@@ -789,26 +1140,49 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> 
         # Extract results
         answer = result_context.get("answer", "No answer generated")
         sources_data = result_context.get("sources", [])
-        agent_names = [agent_info["agent"] for agent_info in result_context.get("agent_execution", [])]
+        agent_execution_raw = result_context.get("agent_execution", [])
+        agent_names = [agent_info["agent"] for agent_info in agent_execution_raw]
+        
+        # Convert agent_execution to AgentExecution objects
+        agent_execution = []
+        for agent_info in agent_execution_raw:
+            agent_execution.append(AgentExecution(
+                agent=agent_info.get("agent", "Unknown"),
+                status=agent_info.get("status", "unknown"),
+                details=agent_info.get("details")
+            ))
+        
+        # Handle metrics from Swarm or calculate them
+        if result_context.get("metrics"):
+            # Use metrics from Swarm
+            metrics = result_context["metrics"]
+        else:
+            # Calculate evaluation metrics for legacy mode
+            metrics = _calculate_retrieval_metrics(sources_data, req.top_k or 5)
         
         # Convert sources to Source objects
-        sources = [
-            Source(
-                snippet=src.get("snippet", ""),
-                citation=src.get("citation", ""),
-                namespace=src.get("namespace"),
-                document_id=src.get("document_id"),
-                chunk_id=src.get("chunk_id"),
-                score=src.get("score"),
-                metadata=src.get("metadata", {})
-            )
-            for src in sources_data
-        ]
+        sources = []
+        for src in sources_data:
+            if isinstance(src, dict):
+                sources.append(Source(
+                    snippet=src.get("snippet", ""),
+                    citation=src.get("citation", ""),
+                    namespace=src.get("namespace"),
+                    document_id=src.get("document_id"),
+                    chunk_id=src.get("chunk_id"),
+                    score=src.get("score"),
+                    metadata=src.get("metadata", {})
+                ))
+            else:
+                # Already a Source object
+                sources.append(src)
         
         return WorkflowRunResponse(
             answer=answer, 
             sources=sources, 
-            agents=agent_names if agent_names else wf["agents"]
+            agents=agent_names if agent_names else wf["agents"],
+            agent_execution=agent_execution if agent_execution else None,
+            metrics=metrics
         )
         
     except Exception as e:
@@ -840,84 +1214,454 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest) -> 
                 score=score,
                 metadata=ctx_info.get("metadata", {})
             ))
-        return WorkflowRunResponse(answer=answer, sources=sources, agents=wf["agents"])
+        
+        # Calculate metrics for fallback path too
+        metrics = _calculate_retrieval_metrics(detailed_contexts, req.top_k or 3)
+        
+        return WorkflowRunResponse(
+            answer=answer, 
+            sources=sources, 
+            agents=wf["agents"],
+            agent_execution=None,  # No detailed execution in fallback
+            metrics=metrics
+        )
 
 
 @app.post("/summarize_document", response_model=SummarizeDocumentResponse)
 def summarize(req: SummarizeDocumentRequest) -> SummarizeDocumentResponse:
-    summary = summarize_document(req.dataset_id, req.doc_id)
-    return SummarizeDocumentResponse(summary=summary)
+    """Summarize a document or a specific chunk.
+
+    Supports requests that provide only `chunk_id`. The function will attempt
+    to resolve the chunk id to a document/chunk stored in Pinecone and summarize it.
+    """
+    dataset_id = (req.dataset_id or 'auto')
+    doc_id = req.doc_id
+    chunk_id = req.chunk_id
+
+    # If a chunk_id is provided, prefer using it to locate the document/chunk
+    if chunk_id:
+        try:
+            # Try a direct summarization by treating chunk_id as a document id.
+            summary = summarize_document(dataset_id, chunk_id)
+            if summary:
+                return SummarizeDocumentResponse(summary=summary)
+        except Exception:
+            # If direct summarization fails, try resolving the chunk id to text/metadata
+            try:
+                text, metadata = _retrieve_document_by_id(dataset_id, chunk_id)
+                if text:
+                    # If we found text for the chunk, attempt to summarize using the
+                    # existing summarize_document helper by passing the resolved id.
+                    summary = summarize_document(dataset_id, chunk_id)
+                    return SummarizeDocumentResponse(summary=summary)
+            except Exception:
+                pass
+
+    # Fallback: if a doc_id is provided, summarize that
+    if doc_id:
+        summary = summarize_document(dataset_id, doc_id)
+        return SummarizeDocumentResponse(summary=summary)
+
+    # Nothing useful provided
+    raise HTTPException(status_code=400, detail="Must provide chunk_id or doc_id to summarize")
 
 
-@app.post("/generate_sql", response_model=SQLGeneratorResponse)
-def sql_generator(req: SQLGeneratorRequest) -> SQLGeneratorResponse:
-    sql = _generate_sql(req.query)
-    return SQLGeneratorResponse(sql=sql)
+@app.post("/platform_assistant", response_model=PlatformAssistantResponse)
+def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantResponse:
+    """Answer questions about the platform using real data from the system, pages, and vector database."""
+    question = req.question.strip()
+    
+    try:
+        # Build context for the platform assistant using real-time data and static information
+        context_parts = []
+        
+        # === FETCH REAL-TIME DATA FROM APIs ===
+        # Get actual datasets from Pinecone
+        real_datasets = []
+        if PINECONE_AVAILABLE:
+            try:
+                pc = get_pinecone_client()
+                # Get list of available datasets/namespaces from Pinecone
+                index = pc.Index(PINECONE_INDEX_NAME)
+                stats = index.describe_index_stats()
+                
+                # Build dataset info from namespaces
+                for namespace, ns_stats in stats.get('namespaces', {}).items():
+                    vector_count = ns_stats.get('vector_count', 0)
+                    # Parse namespace to extract company info
+                    if '_' in namespace:
+                        parts = namespace.split('_')
+                        ticker = parts[-1].upper() if parts else 'UNKNOWN'
+                        doc_type = ' '.join(parts[:-1]).title() if len(parts) > 1 else 'Unknown'
+                    else:
+                        ticker = namespace.upper()
+                        doc_type = 'SEC Filings'
+                    
+                    real_datasets.append({
+                        'namespace': namespace,
+                        'ticker': ticker,
+                        'doc_type': doc_type,
+                        'vectors': vector_count,
+                        'dimension': stats.get('dimension', 1024)
+                    })
+            except Exception as e:
+                print(f"Error fetching Pinecone data: {e}")
+                real_datasets = []
+        
+        # SYSTEM INFORMATION
+        context_parts.append("=== SYSTEM INFORMATION ===")
+        context_parts.append(f"GPaaS Platform (Generative AI Platform as a Service)")
+        context_parts.append(f"Version: 1.0.0")
+        context_parts.append(f"Deployment Region: {os.getenv('AWS_REGION', 'us-east-1')}")
+        context_parts.append(f"Available Environments: Production, UAT, Development")
+        context_parts.append(f"Total AWS Accounts: 18")
+        context_parts.append(f"Total Users: 207")
+        context_parts.append(f"Monthly Cloud Cost: ~$47,000")
+        context_parts.append(f"Vector Database: Pinecone (multi-namespace)")
+        context_parts.append(f"AI/ML Models: AWS Bedrock (Claude 3.5 Sonnet, Titan Embeddings V2)")
+        context_parts.append(f"Microservices: Query Service, Ingestion Service, Frontend")
+        context_parts.append(f"Key Workflows: Financial Analysis, Risk Assessment")
+        context_parts.append(f"Governance: 4 roles (Admin, Data Owner, Business User, Auditor)")
+        context_parts.append(f"Tools: Document Summarizer, Platform Assistant, Data Ingestion, Data Deletion")
+        
+        # REAL-TIME DATASETS FROM PINECONE
+        context_parts.append("\n=== CURRENT DATASETS (REAL-TIME FROM PINECONE) ===")
+        if real_datasets:
+            total_vectors = sum(d['vectors'] for d in real_datasets)
+            context_parts.append(f"Total Active Datasets: {len(real_datasets)}")
+            context_parts.append(f"Total Vectors Stored: {total_vectors:,}")
+            context_parts.append(f"Vector Dimension: {real_datasets[0]['dimension']} (Cohere multilingual-v3)")
+            context_parts.append("\nDataset Details:")
+            for ds in real_datasets:
+                context_parts.append(f"  • {ds['doc_type']} - {ds['ticker']}")
+                context_parts.append(f"    - Namespace: {ds['namespace']}")
+                context_parts.append(f"    - Vectors: {ds['vectors']:,}")
+                context_parts.append(f"    - Status: {'Active' if ds['vectors'] > 0 else 'Empty'}")
+        else:
+            context_parts.append("No datasets currently available or Pinecone unavailable")
+        
+        # MICROSERVICES ARCHITECTURE
+        context_parts.append("\n=== MICROSERVICES ARCHITECTURE ===")
+        context_parts.append("Service 1: Query Service")
+        context_parts.append("  - Port: 8005")
+        context_parts.append("  - Technology: FastAPI (Python 3.11+)")
+        context_parts.append("  - Purpose: Handles dataset queries, workflow execution, RAG, document summarization, platform assistant")
+        context_parts.append("  - Endpoints: /datasets, /workflows, /summarize_document, /platform_assistant, /export")
+        context_parts.append("\nService 2: Ingestion Service")
+        context_parts.append("  - Port: 8001")
+        context_parts.append("  - Technology: FastAPI (Python 3.11+)")
+        context_parts.append("  - Purpose: Document upload, text chunking, embedding generation, Pinecone indexing")
+        context_parts.append("  - Process: Upload → Parse → Chunk → Embed → Store in Pinecone")
+        context_parts.append("\nService 3: Frontend")
+        context_parts.append("  - Port: 5173 (development), 80/443 (production)")
+        context_parts.append("  - Technology: React 18, Tailwind CSS, Vite build tool")
+        context_parts.append("  - Pages: Dashboard, Datasets, Use Cases, Tools, Governance, Settings, About")
+        
+        # RAG IMPLEMENTATION
+        context_parts.append("\n=== RAG (RETRIEVAL-AUGMENTED GENERATION) IMPLEMENTATION ===")
+        context_parts.append("Process Flow:")
+        context_parts.append("  1. User Question Input: Natural language query via web interface")
+        context_parts.append("  2. Question Embedding: Cohere embed-multilingual-v3 converts question to 1024-dim vector")
+        context_parts.append("  3. Vector Search: Pinecone similarity search retrieves top-k most relevant document chunks")
+        context_parts.append("  4. Context Assembly: Retrieved chunks assembled with metadata (company, filing_type, date)")
+        context_parts.append("  5. LLM Generation: Claude 3.5 Sonnet or GPT-4o-mini generates answer grounded in retrieved context")
+        context_parts.append("  6. Citation: Sources cited with document IDs, chunk IDs, and relevance scores")
+        context_parts.append("\nRetrieval Parameters:")
+        context_parts.append("  - top_k: Default 3-5 chunks retrieved per query")
+        context_parts.append("  - Similarity metric: Cosine similarity")
+        context_parts.append("  - Metadata filtering: By company, filing_type, date range")
+        context_parts.append("  - Score threshold: Configurable minimum relevance score")
+        context_parts.append("\nQuality Metrics:")
+        context_parts.append("  - Precision@k: Percentage of relevant chunks in top-k results")
+        context_parts.append("  - High Quality Ratio: Proportion of chunks scoring above quality threshold")
+        context_parts.append("  - Context Coverage: How well retrieved content covers the question")
+        context_parts.append("  - Average Retrieval Score: Mean similarity score across all retrieved chunks")
+        
+        # USE CASES / WORKFLOWS
+        context_parts.append("\n=== AVAILABLE WORKFLOWS (FROM USE CASES PAGE) ===")
+        context_parts.append("1. Financial Analysis")
+        context_parts.append("   - Purpose: Extract financial metrics, revenue trends, profitability, margins")
+        context_parts.append("   - Agents: Retrieval Agent, Analysis Agent, Summary Agent")
+        context_parts.append("   - Example: 'What were NVIDIA's datacenter revenue and AI chip sales trends in 2024?'")
+        context_parts.append("\n2. Risk Assessment")
+        context_parts.append("   - Purpose: Identify and categorize business risks from SEC filings")
+        context_parts.append("   - Agents: Document Parser, Risk Analyzer, Report Generator")
+        context_parts.append("   - Example: 'What supply chain risks does NVIDIA identify for semiconductor manufacturing?'")
+        
+        # TOOLS PAGE
+        context_parts.append("\n=== AVAILABLE TOOLS (FROM TOOLS PAGE) ===")
+        context_parts.append("1. Document Summarizer")
+        context_parts.append("   - Input: Document chunk ID from vector database")
+        context_parts.append("   - Output: AI-generated summary of the document chunk")
+        context_parts.append("   - Technology: GPT-4o-mini with context from Pinecone")
+        context_parts.append("   - Use Case: Quickly understand SEC filing sections")
+        context_parts.append("\n2. Platform Assistant")
+        context_parts.append("   - Input: Natural language questions about the platform")
+        context_parts.append("   - Output: Detailed answers using real platform data")
+        context_parts.append("   - Data Sources: Pinecone stats, page content, system configuration")
+        context_parts.append("   - Use Case: Onboarding, feature discovery, troubleshooting")
+        context_parts.append("\n3. Data Ingestion")
+        context_parts.append("   - Input: Company ticker, form type (10-K), years (e.g., 2020-2024)")
+        context_parts.append("   - Process: Fetch from SEC EDGAR → Parse → Chunk (4000 chars, 800 overlap, max 500 chunks) → Embed → Store in Pinecone")
+        context_parts.append("   - Metadata: company, source, filing_type, filing_date, doc_id")
+        context_parts.append("   - Access: Restricted to Admin and Data Owner roles only")
+        context_parts.append("\n4. Data Deletion")
+        context_parts.append("   - Input: Dataset namespace, confirmation phrase")
+        context_parts.append("   - Process: Delete all vectors from selected Pinecone namespace")
+        context_parts.append("   - Safety: Requires exact confirmation phrase 'delete <namespace>'")
+        context_parts.append("   - Access: Restricted to Admin and Data Owner roles only")
+        # GOVERNANCE
+        context_parts.append("\n=== GOVERNANCE PAGE (RBAC & ACCESS CONTROL) ===")
+        context_parts.append("The platform implements comprehensive Role-Based Access Control (RBAC):")
+        context_parts.append("\nUser Roles (4 roles):")
+        context_parts.append("\n1. Platform Admin")
+        context_parts.append("   - Data Ingestion: Full access")
+        context_parts.append("   - Query Execution: Full access")
+        context_parts.append("   - Dataset Management: Full access")
+        context_parts.append("   - User Management: Full access")
+        context_parts.append("   - Audit Logs: Full access")
+        context_parts.append("   - System Configuration: Full access")
+        context_parts.append("   - Data Deletion: Full access")
+        context_parts.append("\n2. Data Owner")
+        context_parts.append("   - Data Ingestion: Full access")
+        context_parts.append("   - Query Execution: Full access")
+        context_parts.append("   - Dataset Management: Write access")
+        context_parts.append("   - User Management: No access")
+        context_parts.append("   - Audit Logs: Read access")
+        context_parts.append("   - System Configuration: No access")
+        context_parts.append("   - Data Deletion: Full access (own datasets only)")
+        context_parts.append("\n3. Business User")
+        context_parts.append("   - Data Ingestion: No access")
+        context_parts.append("   - Query Execution: Full access")
+        context_parts.append("   - Dataset Management: Read access")
+        context_parts.append("   - User Management: No access")
+        context_parts.append("   - Audit Logs: No access")
+        context_parts.append("   - System Configuration: No access")
+        context_parts.append("   - Data Deletion: No access")
+        context_parts.append("\n4. Auditor")
+        context_parts.append("   - Data Ingestion: Read access")
+        context_parts.append("   - Query Execution: Read access")
+        context_parts.append("   - Dataset Management: Read access")
+        context_parts.append("   - User Management: No access")
+        context_parts.append("   - Audit Logs: Full access")
+        context_parts.append("   - System Configuration: Read access")
+        context_parts.append("   - Data Deletion: No access")
+        context_parts.append("\nGovernance Features:")
+        context_parts.append("  - Division-level data isolation (users only see their division's data)")
+        context_parts.append("  - Environment separation (Production, UAT, Development)")
+        context_parts.append("  - Audit logging for all data access and modifications")
+        context_parts.append("  - Dataset ownership and access permissions")
+        context_parts.append("  - Secure credential management (API keys, AWS credentials)")
+        context_parts.append("  - Compliance with financial data regulations")
+        # DASHBOARD METRICS
+        context_parts.append("\n=== DASHBOARD PAGE (AWS ACCOUNTS & METRICS) ===")
+        context_parts.append("The Dashboard displays comprehensive AWS account management across 6 divisions:")
+        context_parts.append("\nDivision Structure:")
+        context_parts.append("  1. Sales & Trading: 48 users, 3 data owners")
+        context_parts.append("     - Accounts: 3 (Production, UAT, Development)")
+        context_parts.append("     - Focus: NVDA, TSLA (high-volume trading stocks)")
+        context_parts.append("     - Monthly Cost: ~$9,800")
+        context_parts.append("  2. Research: 28 users, 2 data owners")
+        context_parts.append("     - Accounts: 3 (Production, UAT, Development)")
+        context_parts.append("     - Focus: All datasets (comprehensive research)")
+        context_parts.append("     - Monthly Cost: ~$7,800")
+        context_parts.append("  3. Risk Management: 35 users, 2 data owners")
+        context_parts.append("     - Accounts: 3 (Production, UAT, Development)")
+        context_parts.append("     - Focus: AAPL, MSFT (large caps with detailed risk data)")
+        context_parts.append("     - Monthly Cost: ~$10,500")
+        context_parts.append("  4. Compliance: 22 users, 2 data owners")
+        context_parts.append("     - Accounts: 3 (Production, UAT, Development)")
+        context_parts.append("     - Focus: Regulatory data, all tickers")
+        context_parts.append("     - Monthly Cost: ~$6,800")
+        context_parts.append("  5. Operations: 42 users, 2 data owners")
+        context_parts.append("     - Accounts: 3 (Production, UAT, Development)")
+        context_parts.append("     - Focus: MSFT, GOOG (tech giants with operational data)")
+        context_parts.append("     - Monthly Cost: ~$7,900")
+        context_parts.append("  6. Asset & Wealth Management: 32 users, 2 data owners")
+        context_parts.append("     - Accounts: 3 (Production, UAT, Development)")
+        context_parts.append("     - Focus: AAPL, MSFT, GOOG (blue chip stocks)")
+        context_parts.append("     - Monthly Cost: ~$5,300")
+        context_parts.append("\nEnvironment Distribution (Use Cases per Account):")
+        context_parts.append("  - Development: 10-15 use cases (most experimental work)")
+        context_parts.append("  - UAT: 7-11 use cases (testing and validation)")
+        context_parts.append("  - Production: 4-8 use cases (stable, production-ready only)")
+        context_parts.append("\nKey Dashboard Features:")
+        context_parts.append("  - Real-time cost tracking across all 18 AWS accounts")
+        context_parts.append("  - Use case deployment visualization by division and environment")
+        context_parts.append("  - User distribution and role-based access metrics")
+        context_parts.append("  - Interactive charts: Cost trends, use case distribution, user activity")
+        context_parts.append("  - Regional deployment tracking (us-east-1, us-west-2, eu-west-1, ap-southeast-1)")
+        # TECHNOLOGY STACK
+        context_parts.append("\n=== TECHNOLOGY STACK ===")
+        context_parts.append("Backend (Python Microservices):")
+        context_parts.append("  - Framework: FastAPI (async Python web framework)")
+        context_parts.append("  - Language: Python 3.11+")
+        context_parts.append("  - Libraries: Pinecone SDK, boto3 (AWS/Bedrock), Pydantic, Cohere SDK")
+        context_parts.append("  - Query Service: Port 8005 (workflows, RAG, summarization, platform assistant)")
+        context_parts.append("  - Ingestion Service: Port 8001 (document processing, embedding, storage)")
+        context_parts.append("\nFrontend (React SPA):")
+        context_parts.append("  - Framework: React 18 with hooks")
+        context_parts.append("  - Styling: Tailwind CSS (utility-first CSS)")
+        context_parts.append("  - Build Tool: Vite (fast HMR, optimized builds)")
+        context_parts.append("  - Charts: Recharts (dashboard visualizations)")
+        context_parts.append("  - Routing: React Router v6")
+        context_parts.append("  - HTTP Client: Axios")
+        context_parts.append("  - Dev Server: Port 5173, Production: Port 80/443")
+        context_parts.append("\nVector Database:")
+        context_parts.append("  - Provider: Pinecone (serverless, managed)")
+        context_parts.append("  - Features: Multi-namespace isolation, metadata filtering, cosine similarity")
+        context_parts.append("  - Index Type: Serverless")
+        context_parts.append("  - Current Index: gpaas-demo")
+        context_parts.append("\nAI/ML Services:")
+        context_parts.append("  - Embeddings: Cohere embed-multilingual-v3 (1024 dimensions)")
+        context_parts.append("  - LLM: AWS Bedrock Claude 3.5 Sonnet (text generation, analysis)")
+        context_parts.append("  - Alternative LLM: OpenAI GPT-4o-mini (configurable)")
+        context_parts.append("  - Retrieval: Semantic similarity search with metadata filtering")
+        context_parts.append("\nDeployment & Infrastructure:")
+        context_parts.append("  - Platform: AWS ECS Fargate (serverless containers)")
+        context_parts.append("  - Load Balancer: Application Load Balancer (ALB)")
+        context_parts.append("  - Monitoring: CloudWatch (metrics, logs, alarms)")
+        context_parts.append("  - Regions: us-east-1 (primary), us-west-2, eu-west-1, ap-southeast-1")
+        context_parts.append("  - CI/CD: Automated deployment pipelines")
+        context_parts.append("  - Security: IAM roles, VPC isolation, encrypted data in transit/at rest")
+        # METADATA SCHEMA
+        context_parts.append("\n=== METADATA SCHEMA (VECTOR EMBEDDINGS) ===")
+        context_parts.append("Each vector in Pinecone stores these metadata fields:")
+        context_parts.append("  - company: Company ticker (NVDA, MSFT, AAPL, TSLA, GOOG, JPM)")
+        context_parts.append("  - source: Document filename or URL")
+        context_parts.append("  - filing_type: SEC form type (10-K annual report)")
+        context_parts.append("  - filing_date: Date filed with SEC (format: YYYY-MM-DD)")
+        context_parts.append("  - doc_id: Unique document identifier")
+        context_parts.append("  - text/content: Actual text chunk content (chunked with 4000 char size, 800 char overlap, max 500 chunks)")
+        
+        # DATASETS PAGE
+        context_parts.append("\n=== DATASETS PAGE ===")
+        context_parts.append("The Datasets page displays all available data sources:")
+        context_parts.append("  - Real-time vector count for each dataset")
+        context_parts.append("  - Dataset metadata (company name, category, vector DB info)")
+        context_parts.append("  - Visual indicators for dataset health and size")
+        context_parts.append("  - 'View Docs' functionality to browse actual documents")
+        context_parts.append("  - Namespace information for technical users")
+        context_parts.append("\nExample Dataset Structure:")
+        context_parts.append("  - ID: sec_filings_aapl")
+        context_parts.append("  - Title: SEC Filings - Apple Inc.")
+        context_parts.append("  - Company: Apple Inc. (AAPL)")
+        context_parts.append("  - Category: Financial Reports")
+        context_parts.append("  - Vectors: Dynamic count from Pinecone")
+        context_parts.append("  - Dimension: 1024 (Cohere embed-multilingual-v3)")
+        
+        # ABOUT PAGE
+        context_parts.append("\n=== ABOUT PAGE ===")
+        context_parts.append("The About page provides platform overview and documentation:")
+        context_parts.append("  - Platform mission: Democratize access to financial data with AI")
+        context_parts.append("  - Core capabilities: RAG, multi-agent workflows, SEC filing analysis")
+        context_parts.append("  - Architecture diagram: Visual representation of microservices")
+        context_parts.append("  - Technology overview: Complete stack breakdown")
+        context_parts.append("  - Use case examples: Real-world applications")
+        context_parts.append("  - Contact information and support resources")
+        
+        # SETTINGS PAGE
+        context_parts.append("\n=== SETTINGS PAGE ===")
+        context_parts.append("The Settings page allows configuration of:")
+        context_parts.append("  - API Keys: Pinecone, AWS (Bedrock), Cohere, OpenAI")
+        context_parts.append("  - LLM Provider: Choose between AWS Bedrock or OpenAI")
+        context_parts.append("  - Model Selection: Claude 3.5 Sonnet (Bedrock) or GPT-4o-mini (OpenAI)")
+        context_parts.append("  - Embedding Model: Cohere embed-multilingual-v3 (1024 dimensions)")
+        context_parts.append("  - System Preferences: Theme, notifications, language")
+        context_parts.append("  - Access: Restricted to Admin users only")
+        
+        context = "\n".join(context_parts)
+        # Generate answer using configured LLM (Bedrock or OpenAI) with proper parameters
+        answer = _generate_platform_answer(question, context)
+        return PlatformAssistantResponse(answer=answer)
+    except Exception as e:
+        print(f"Platform assistant error: {e}")
+        import traceback
+        traceback.print_exc()
+        return PlatformAssistantResponse(
+            answer=f"""Error processing your question. However, here are the key platform facts:
 
+    The GPaaS platform uses:
+    - Vector Database: Pinecone with SEC filings from NVDA, MSFT, AAPL, TSLA, GOOG
+    - Microservices: Query Service (8005), Ingestion Service (8001), Frontend (5173)
+    - AI: AWS Bedrock Claude 3.5 Sonnet (generation), Titan Embeddings V2 (1024-dim)
+    - Workflows: Financial Analysis, Risk Assessment, MD&A Analysis, Document Q&A
+    - Tools: Document Summarizer, Platform Assistant, Data Ingestion
+    - Governance: 4 roles (Admin, Data Owner, Business User, Auditor)
+    - Deployment: AWS ECS Fargate with CloudWatch monitoring
 
-class DocumentInfo(BaseModel):
-    id: str
-    metadata: Dict[str, Any]
+    Error: {str(e)}
 
+    Please rephrase your question or contact support."""
+            )
+        
 
-class NamespaceDocsResponse(BaseModel):
+class DeleteNamespaceRequest(BaseModel):
+    """Request body for deleting a Pinecone namespace"""
+    index_name: str
     namespace: str
-    total_vectors: int
-    sample_documents: List[DocumentInfo]
+    confirmation: str  # Must be "delete <namespace>"
 
 
-@app.get("/datasets/{dataset_id}/documents", response_model=NamespaceDocsResponse)
-def get_dataset_documents(dataset_id: str) -> NamespaceDocsResponse:
-    """Get sample document IDs and metadata from a dataset's Pinecone namespace."""
-    dataset = ds.get_dataset(dataset_id)
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
+class DeleteNamespaceResponse(BaseModel):
+    """Response for namespace deletion"""
+    success: bool
+    message: str
+    namespace: str
+    vectors_deleted: Optional[int] = None
+
+
+@app.post("/delete_namespace", response_model=DeleteNamespaceResponse)
+def delete_namespace(request: DeleteNamespaceRequest) -> DeleteNamespaceResponse:
+    """
+    Delete all vectors in a Pinecone namespace. 
+    Requires exact confirmation string: "delete <namespace>"
+    Restricted to admin and data_owner roles (to be enforced by frontend).
+    """
+    # Validate confirmation
+    expected_confirmation = f"delete {request.namespace}"
+    if request.confirmation != expected_confirmation:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Confirmation failed. Please type exactly: {expected_confirmation}"
+        )
     
-    namespace = dataset.get('namespace', '')
-    if not namespace:
-        raise HTTPException(status_code=400, detail="Dataset has no namespace")
-    
-    pc = get_pinecone_client()
-    if not pc:
+    # Check if Pinecone is available
+    if not PINECONE_AVAILABLE:
         raise HTTPException(status_code=503, detail="Pinecone not available")
     
     try:
-        index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
-        index = pc.Index(index_name)
+        pc = get_pinecone_client()
+        index = pc.Index(request.index_name)
         
-        # Get namespace stats
+        # Get vector count before deletion
         stats = index.describe_index_stats()
-        namespace_stats = stats.namespaces.get(namespace, {})
-        total_vectors = getattr(namespace_stats, 'vector_count', 0) if namespace_stats else 0
+        namespace_stats = stats.get('namespaces', {}).get(request.namespace, {})
+        vector_count = namespace_stats.get('vector_count', 0)
         
-        # Query for sample documents (using empty vector to get any random results)
-        # This is a hack to get document IDs without knowing specific vectors
-        dummy_vector = [0.0] * 1536  # 1536-dimensional zero vector
-        
-        query_response = index.query(
-            namespace=namespace,
-            vector=dummy_vector,
-            top_k=min(10, total_vectors),  # Get up to 10 sample documents
-            include_metadata=True
-        )
-        
-        sample_docs = []
-        for match in query_response.matches:
-            doc_info = DocumentInfo(
-                id=match.id,
-                metadata=match.metadata or {}
+        if vector_count == 0:
+            return DeleteNamespaceResponse(
+                success=False,
+                message=f"Namespace '{request.namespace}' is already empty or does not exist",
+                namespace=request.namespace,
+                vectors_deleted=0
             )
-            sample_docs.append(doc_info)
         
-        return NamespaceDocsResponse(
-            namespace=namespace,
-            total_vectors=total_vectors,
-            sample_documents=sample_docs
+        # Delete all vectors in the namespace
+        index.delete(delete_all=True, namespace=request.namespace)
+        
+        return DeleteNamespaceResponse(
+            success=True,
+            message=f"Successfully deleted {vector_count} vectors from namespace '{request.namespace}'",
+            namespace=request.namespace,
+            vectors_deleted=vector_count
         )
         
     except Exception as e:
-        print(f"Error querying Pinecone for documents: {e}")
-        raise HTTPException(status_code=500, detail=f"Error querying documents: {str(e)}")
+        print(f"Error deleting namespace: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Failed to delete namespace: {str(e)}")
 
 
 class ExportRequest(BaseModel):
@@ -994,16 +1738,6 @@ async def export_results(request: ExportRequest):
                 writer.writerow(["Summary"])
                 writer.writerow([data.get("summary", "")])
             
-            elif "sql" in data:
-                # SQL export
-                writer = csv.writer(output)
-                writer.writerow(["Export Type", "Generated SQL"])
-                writer.writerow(["Timestamp", timestamp])
-                writer.writerow(["Query", data.get("query", "N/A")])
-                writer.writerow([])
-                writer.writerow(["Generated SQL"])
-                writer.writerow([data.get("sql", "")])
-            
             else:
                 # Generic key-value export
                 writer = csv.writer(output)
@@ -1052,11 +1786,6 @@ async def export_results(request: ExportRequest):
                 output.write(f"DATASET: {data.get('dataset_id', 'N/A')}\n")
                 output.write(f"DOCUMENT ID: {data.get('doc_id', 'N/A')}\n\n")
                 output.write(f"SUMMARY:\n{data.get('summary', '')}\n")
-            
-            elif "sql" in data:
-                # SQL
-                output.write(f"NATURAL LANGUAGE QUERY:\n{data.get('query', 'N/A')}\n\n")
-                output.write(f"GENERATED SQL:\n{data.get('sql', '')}\n")
             
             else:
                 # Generic output

@@ -1,17 +1,19 @@
 # GPaaS: Generative AI Platform as a Service
 
-A demo platform showcasing Generative AI implementation with Pinecone vector database integration, FastAPI microservices architecture, and modern React frontend. The platform demonstrates unified vector indexing, agent-based RAG use cases, and complete source attribution for enterprise applications.
+A demo platform showcasing Generative AI implementation with AWS Bedrock, Pinecone vector database, FastAPI microservices architecture, and modern React frontend. The platform demonstrates unified vector indexing, agent-based RAG use cases with evaluation metrics, and complete source attribution for enterprise applications.
 
 ## Overview
 
 This platform addresses key enterprise challenges in GenAI adoption:
 
-- **Data Fragmentation**: Unified vector indexing across multiple data sources (SEC filings, research papers)
+- **Data Fragmentation**: Unified vector indexing across multiple data sources (SEC filings from 5 major companies: NVDA, TSLA, AAPL, MSFT, GOOG)
 - **Governance Gaps**: Complete audit trails and source attribution for compliance
-- **Reusability**: Pre-built agent use cases that work across different datasets
-- **Scalability**: Microservices architecture ready for cloud deployment
+- **Reusability**: Pre-built agent use cases with evaluation metrics (precision@k, recall@k, MRR, NDCG, diversity scores)
+- **Scalability**: Microservices architecture with AWS Bedrock for production-grade LLM and embedding services
 
-The implementation uses Pinecone vector database with actual document embeddings across different specialized namespaces, providing authentic RAG capabilities.
+The implementation uses AWS Bedrock (Claude 3.5 Sonnet for generation, Titan Embeddings V2 for embeddings) with Pinecone vector database, providing enterprise-grade RAG capabilities with evaluation metrics at each retrieval step.
+
+**Note:** For detailed architecture documentation including conceptual diagrams and technical specifications, see [ARCHITECTURE_DIAGRAM_PROMPT.md](./ARCHITECTURE_DIAGRAM_PROMPT.md).
 
 ## Agentic RAG Architecture (Lightweight Real Agents)
 
@@ -163,51 +165,14 @@ class CitationAgent(BaseAgent):
         return context
 ```
 
-### Use Case Orchestration
+2. Select a dataset
+3. Choose a document ID
+4. Get AI-generated summary
 
-**UseCaseOrchestrator Class**
+## Configuration
 
-```python
-class UseCaseOrchestrator:
-    def create_use_case(self, use_case_type: str) -> List[BaseAgent]:
-        if use_case_type == "financial_analysis":
-            return [
-                DataRetrievalAgent(self.pc, self.index_name),
-                FinancialExtractionAgent(),
-                AnalysisAgent(),
-                SynthesisAgent(),
-                CitationAgent()
-            ]
-        elif use_case_type == "risk_assessment":
-            return [
-                DataRetrievalAgent(self.pc, self.index_name),
-                AnalysisAgent(),
-                SynthesisAgent(),
-                CitationAgent()
-            ]
-        # ... more use case types
-    
-    def run_use_case(self, use_case_type: str, context: Dict) -> Dict:
-        agents = self.create_use_case(use_case_type)
-        
-        # Execute agents sequentially
-        for agent in agents:
-            context["agent_execution"].append({
-                "agent": agent.name,
-                "status": "running"
-            })
-            
-            # Execute agent
-            context = agent.execute(context)
-            
-            # Update status
-            context["agent_execution"][-1]["status"] = agent.status
-            
-            # Stop on critical errors
-            if agent.status == "failed":
-                break
-        
-        return context
+### Environment Variables
+
 ```
 
 ### How It Works in Practice
@@ -395,8 +360,8 @@ npm run dev
 - Orchestrates RAG use cases with multi-agent pipelines
 - Manages dataset exploration and metadata
 - Performs real-time vector similarity search via Pinecone
-- Generates responses using OpenAI GPT models
-- Handles document summarization and SQL generation
+- Generates responses using AWS Bedrock Claude or OpenAI GPT models
+- Handles document summarization and platform assistant queries
 - Returns complete source attribution with document lineage
 
 **Ingestion Service (Port 8001)**
@@ -425,7 +390,7 @@ npm run dev
 **Application Structure**
 - **Datasets Page**: Browse available data sources with real-time Pinecone statistics
 - **Use Cases Page**: Execute agent-based RAG pipelines with visual progress tracking
-- **Tools Page**: Access document summarization and natural language to SQL conversion
+- **Tools Page**: Access document summarization and platform assistant for detailed system information
 - **Sidebar Navigation**: Persistent navigation with active route highlighting
 
 **Proxy Configuration**
@@ -436,10 +401,10 @@ npm run dev
 ### Vector Database Architecture
 
 **Pinecone Configuration**
-- Index dimension: 1536 (matches OpenAI ada-002 embeddings)
+- Index dimension: 1024 (matches AWS Bedrock Titan Embeddings V2)
 - Metric: Cosine similarity for semantic search
-- Total vectors: ~1,646 across 6 namespaces
-- Metadata fields: document_id, chunk_index, source, title, date
+- Total vectors: ~1,646 across 5 namespaces (NVDA, TSLA, AAPL, MSFT, GOOG)
+- Metadata fields: document_id, chunk_index, source, title, date, company, filing_type
 
 **Namespace Organization**
 - `sec_filings_msft`: Microsoft Corporation SEC documents (1,426 vectors)
@@ -460,7 +425,7 @@ npm run dev
 ## Datasets
 ### SEC Financial Filings
 
-The platform includes real SEC 10-K and 10-Q forms from major corporations, providing authentic financial data for AI-powered analysis.
+The platform includes real SEC 10-K forms from major corporations, providing authentic financial data for AI-powered analysis.
 
 **Available Companies**
 - **Microsoft Corporation** (1,426 vectors): Comprehensive collection of annual and quarterly filings with revenue breakdowns, cloud performance, and strategic initiatives
@@ -508,7 +473,7 @@ Returns all available datasets with metadata including namespace, vector count, 
     "category": "Financial Reports",
     "vector_db": "Pinecone",
     "namespace": "sec_filings_nvda",
-    "dimension": 1536,
+    "dimension": 1024,
     "vectors": 50,
     "updated": "2025-11-02",
     "workflows": [...]
@@ -590,26 +555,6 @@ Generates concise summaries of specific documents from a dataset.
 }
 ```
 
-**SQL Generation**
-```
-POST /generate_sql
-```
-Converts natural language queries into SQL SELECT statements.
-
-**Request Body:**
-```json
-{
-  "query": "Show me all employees in the engineering department"
-}
-```
-
-**Response:**
-```json
-{
-  "sql": "SELECT * FROM employees WHERE department = 'engineering';"
-}
-```
-
 ### Ingestion Service (Port 8001)
 
 **Document Ingestion**
@@ -622,7 +567,7 @@ Processes and indexes documents into Pinecone. Supports both SEC filings and res
 ```json
 {
   "ticker": "MSFT",
-  "forms": ["10-K", "10-Q"],
+  "forms": ["10-K"],
   "after_date": "2023-01-01",
   "before_date": "2024-12-31"
 }
@@ -644,7 +589,6 @@ Processes and indexes documents into Pinecone. Supports both SEC filings and res
   "total_vectors": 250,
   "document_titles": [
     "NVIDIA Corp - 10-K - Fiscal 2024",
-    "NVIDIA Corp - 10-Q - Q2 Fiscal 2024",
     ...
   ]
 }
@@ -853,10 +797,16 @@ aws cloudformation delete-stack --stack-name gpaas-platform
 ### Technical Specifications
 
 **Vector Embeddings**
-- Model: OpenAI text-embedding-ada-002
-- Dimensions: 1536
-- Cost: $0.0001 per 1K tokens
-- Maximum input: 8191 tokens
+- Model: AWS Bedrock Titan Embeddings V2
+- Dimensions: 1024
+- Maximum input: 8192 tokens
+- Features: Normalized embeddings, optimized for RAG
+
+**LLM Generation**
+- Model: AWS Bedrock Claude 3.5 Sonnet
+- Context window: 200K tokens
+- Temperature: 0.2-0.3 for factual accuracy
+- Max output: 1500 tokens
 
 **Document Chunking**
 - Chunk size: 8000 characters
@@ -960,16 +910,27 @@ BEDROCK_MODEL_ID=anthropic.claude-v2
 
 1. Create a Pinecone account at https://www.pinecone.io
 2. Create a new index with:
-   - Dimensions: 1536
+   - Dimensions: 1024 (for Bedrock Titan Embeddings V2)
    - Metric: Cosine
-   - Pod type: p1 or s1 (based on scale needs)
+   - Pod type: p1 or s1 (based on scale needs), or use Serverless
 3. Note your API key and index name
 
-### OpenAI Setup
+### AWS Bedrock Setup
+
+1. Ensure your AWS account has Bedrock access enabled
+2. Request model access for:
+   - **Claude 3.5 Sonnet v2** - Use cross-region inference profile: `us.anthropic.claude-3-5-sonnet-20241022-v2:0`
+   - **Titan Embeddings V2**: `amazon.titan-embed-text-v2:0`
+3. Configure AWS credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
+4. Set AWS_REGION (e.g., us-east-1)
+5. **Important**: The newer Claude 3.5 Sonnet v2 model requires using the cross-region inference profile ID (prefix `us.`) instead of the direct model ID
+
+### OpenAI Setup (Optional - if using LLM_PROVIDER=openai)
 
 1. Create an OpenAI account at https://platform.openai.com
 2. Generate an API key
-3. Ensure sufficient credits for embeddings and completions
+3. Set LLM_PROVIDER=openai in environment
+4. Note: Bedrock is the default and recommended provider
 
 ## Troubleshooting
 
@@ -978,8 +939,14 @@ BEDROCK_MODEL_ID=anthropic.claude-v2
 **Pinecone Connection Errors**
 - Verify API key is correct
 - Check index name matches configuration
-- Ensure index dimensions are 1536
+- Ensure index dimensions are 1024 (for Bedrock) or 1536 (for OpenAI if used)
 - Confirm network connectivity
+
+**AWS Bedrock Errors**
+- Verify AWS credentials are configured correctly
+- Ensure Bedrock model access is granted in AWS console
+- Check AWS region matches Bedrock availability
+- Confirm boto3 version is >= 1.28.0
 
 **OpenAI Rate Limits**
 - Monitor API usage in OpenAI dashboard

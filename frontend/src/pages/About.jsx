@@ -185,49 +185,6 @@ function About() {
             </div>
           </div>
 
-          {/* Technology Stack */}
-          <div className="bg-white shadow-lg rounded-xl p-8 border-2 border-blue-100">
-            <h2 className="text-2xl font-bold text-blue-900 mb-6">Technology Stack</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              <div className="bg-white shadow-md rounded-xl p-6 border-2 border-blue-200">
-                <h3 className="font-bold text-blue-900 text-lg mb-4">Frontend</h3>
-                <div className="text-sm text-gray-800 space-y-2">
-                  <div className="flex items-center"><span className="mr-2">▸</span>React 18</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Tailwind CSS</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>React Router</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Nivo Charts</div>
-                </div>
-              </div>
-              <div className="bg-white shadow-md rounded-xl p-6 border-2 border-blue-200">
-                <h3 className="font-bold text-blue-900 text-lg mb-4">Backend</h3>
-                <div className="text-sm text-gray-800 space-y-2">
-                  <div className="flex items-center"><span className="mr-2">▸</span>FastAPI</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Python 3.11</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Uvicorn</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Pydantic</div>
-                </div>
-              </div>
-              <div className="bg-white shadow-md rounded-xl p-6 border-2 border-blue-200">
-                <h3 className="font-bold text-blue-900 text-lg mb-4">AI/ML</h3>
-                <div className="text-sm text-gray-800 space-y-2">
-                  <div className="flex items-center"><span className="mr-2">▸</span>OpenAI GPT-4</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Pinecone Vector DB</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Custom Agents</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>RAG Pipeline</div>
-                </div>
-              </div>
-              <div className="bg-white shadow-md rounded-xl p-6 border-2 border-blue-200">
-                <h3 className="font-bold text-blue-900 text-lg mb-4">Infrastructure</h3>
-                <div className="text-sm text-gray-800 space-y-2">
-                  <div className="flex items-center"><span className="mr-2">▸</span>AWS VPC</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>Load Balancer</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>CloudWatch</div>
-                  <div className="flex items-center"><span className="mr-2">▸</span>S3 Storage</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
         </div>
       </div>
     </div>

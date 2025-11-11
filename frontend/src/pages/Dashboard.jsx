@@ -1,956 +1,1104 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { ResponsiveBar } from '@nivo/bar';
-import { ResponsivePie } from '@nivo/pie';
+import { useUser } from '../context/UserContext';
 import PageHeader from '../components/PageHeader';
+import {
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar
+} from 'recharts';
 
 function Dashboard() {
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
+  const { currentUser } = useUser();
+  
+  // State management
+  const [selectedDivision, setSelectedDivision] = useState('all');
+  const [selectedAccount, setSelectedAccount] = useState('all');
+  const [drillDownView, setDrillDownView] = useState(null);
+  const [timeRange, setTimeRange] = useState('30d');
+  const [divisionDetailModal, setDivisionDetailModal] = useState(null);
+  const [modalTimeRange, setModalTimeRange] = useState('14d');
 
-  // Modal state for drill-down
-  const [drillDownModal, setDrillDownModal] = useState({
-    isOpen: false,
-    title: '',
-    data: null,
-    type: ''
-  });
-
-  // Executive Summary Metrics
-  const [metrics, setMetrics] = useState({
-    totalUseCases: 47,
-    developmentCount: 28,  
-    uatCount: 13,          
-    productionCount: 6,    
-    totalUsers: 156,
-    businessUnits: 8,
-    monthlyCost: 12450,
-    costPerUser: 79.81
-  });
-
-  // AWS Infrastructure Metrics
-  const [infraMetrics, setInfraMetrics] = useState({
-    loading: true,
-    error: null,
-    environment: 'unknown',
-    ecs_tasks: { total_running: 0, total_desired: 0, status: 'unknown' },
-    cpu_utilization: { average_percent: 0, status: 'unknown' },
-    memory_utilization: { average_percent: 0, status: 'unknown' },
-    alb_metrics: { request_count_last_5min: 0, requests_per_minute: 0 },
-    microservices: { count: 0, services: {} },
-    auto_scaling: { enabled: false, active: false, cpu_threshold: 70, min_tasks: 1, max_tasks: 10 },
-    cloud_native_features: {}
-  });
-
-  // Department Adoption Data
-  const departmentData = [
-    {
-      department: 'Investment Banking Division',
-      development: 8,
-      uat: 3,
-      production: 1,
-      users: 34,
-      maturity: 'Advanced',
-      monthlyCost: 2890
-    },
-    {
-      department: 'Markets & Securities',
-      development: 7,
-      uat: 2,
-      production: 1,
-      users: 28,
-      maturity: 'Intermediate',
-      monthlyCost: 2240
-    },
-    {
-      department: 'Global Wealth Management',
-      development: 5,
-      uat: 3,
-      production: 1,
-      users: 22,
-      maturity: 'Intermediate',
-      monthlyCost: 1760
-    },
-    {
-      department: 'Risk & Compliance',
-      development: 3,
-      uat: 2,
-      production: 1,
-      users: 19,
-      maturity: 'Early',
-      monthlyCost: 1520
-    },
-    {
-      department: 'Equity Research',
-      development: 3,
-      uat: 2,
-      production: 1,
-      users: 18,
-      maturity: 'Intermediate',
-      monthlyCost: 1440
-    },
-    {
-      department: 'Asset Management',
-      development: 2,
-      uat: 1,
-      production: 1,
-      users: 15,
-      maturity: 'Early',
-      monthlyCost: 1200
-    },
-    {
-      department: 'Treasury & Operations',
-      development: 0,
-      uat: 0,
-      production: 0,
-      users: 12,
-      maturity: 'Pilot',
-      monthlyCost: 960
-    },
-    {
-      department: 'Corporate Development',
-      development: 0,
-      uat: 0,
-      production: 0,
-      users: 8,
-      maturity: 'Pilot',
-      monthlyCost: 440
-    }
-  ];
-
-  // Use Case Themes
-  const themeData = [
-    {
-      theme: 'Financial Analysis',
-      development: 12,
-      uat: 6,
-      production: 2,
-      totalCount: 20
-    },
-    {
-      theme: 'Risk Assessment',
-      development: 8,
-      uat: 4,
-      production: 2,
-      totalCount: 14
-    },
-    {
-      theme: 'Regulatory Compliance',
-      development: 5,
-      uat: 2,
-      production: 1,
-      totalCount: 8
-    },
-    {
-      theme: 'Market Research',
-      development: 2,
-      uat: 1,
-      production: 1,
-      totalCount: 4
-    },
-    {
-      theme: 'Portfolio Analytics',
-      development: 1,
-      uat: 0,
-      production: 0,
-      totalCount: 1
-    }
-  ];
-
-  // Lifecycle Stage Distribution for Pie Chart
-  const lifecycleData = [
-    { id: 'Development', label: 'Development', value: 28, color: '#3b82f6' },
-    { id: 'UAT', label: 'UAT', value: 13, color: '#f59e0b' },
-    { id: 'Production', label: 'Production', value: 6, color: '#10b981' }
-  ];
-
-  // Cost Breakdown Data - Simplified
-  const costBreakdownData = [
-    { category: 'Infrastructure', amount: 8200, percentage: 65.9 },
-    { category: 'AI/ML APIs', amount: 3200, percentage: 25.7 },
-    { category: 'Other', amount: 1050, percentage: 8.4 }
-  ];
-
-  // Cost breakdown for pie chart
-  const costPieData = costBreakdownData.map(item => ({
-    id: item.category,
-    label: item.category,
-    value: item.amount,
-    color: item.category === 'Infrastructure' ? '#3b82f6' 
-          : item.category === 'AI/ML APIs' ? '#f59e0b'
-          : '#64748b'
-  }));
-
-  // Environment Cost Segregation
-  const environmentCostData = [
-    { environment: 'Development', amount: 4980, percentage: 40, useCases: 28, color: '#3b82f6' },
-    { environment: 'UAT', amount: 4356, percentage: 35, useCases: 13, color: '#f59e0b' },
-    { environment: 'Production', amount: 3114, percentage: 25, useCases: 6, color: '#10b981' }
-  ];
-
-  // Environment cost pie data
-  const environmentCostPieData = environmentCostData.map(item => ({
-    id: item.environment,
-    label: item.environment,
-    value: item.amount,
-    color: item.color
-  }));
-
-  // Governance - Access Control Matrix Data
-  const roles = [
-    { name: 'Platform Admin', key: 'admin' },
-    { name: 'Data Owner', key: 'dataOwner' },
-    { name: 'Business User', key: 'user' },
-    { name: 'Auditor', key: 'auditor' },
-  ];
-
-  const resources = [
-    { name: 'Ingest Data', admin: true, dataOwner: true, user: false, auditor: false },
-    { name: 'Query Platform', admin: true, dataOwner: true, user: true, auditor: true },
-    { name: 'View Datasets', admin: true, dataOwner: true, user: true, auditor: true },
-    { name: 'Delete Data', admin: true, dataOwner: false, user: false, auditor: false },
-    { name: 'Manage Users', admin: true, dataOwner: false, user: false, auditor: false },
-    { name: 'View Audit Logs', admin: true, dataOwner: false, user: false, auditor: true },
-    { name: 'Run AI Workflows', admin: true, dataOwner: true, user: true, auditor: false },
-    { name: 'Export Results', admin: true, dataOwner: true, user: true, auditor: true },
-    { name: 'Configure Platform', admin: true, dataOwner: false, user: false, auditor: false },
-    { name: 'View Governance', admin: true, dataOwner: false, user: false, auditor: true },
-  ];
-
-  // Governance - Department Access Distribution
-  const departmentAccessData = [
-    { 
-      department: 'Investment Banking Division', 
-      totalUsers: 34, 
-      dataOwners: 2, 
-      admins: 0, 
-      businessUsers: 32,
-      datasets: ['SEC Filings - NVDA', 'SEC Filings - MSFT'] 
-    },
-    { 
-      department: 'Markets & Securities', 
-      totalUsers: 28, 
-      dataOwners: 3, 
-      admins: 1, 
-      businessUsers: 24,
-      datasets: ['All SEC Filings'] 
-    },
-    { 
-      department: 'Global Wealth Management', 
-      totalUsers: 22, 
-      dataOwners: 1, 
-      admins: 0, 
-      businessUsers: 21,
-      datasets: ['SEC Filings - AAPL', 'SEC Filings - GOOG'] 
-    },
-    { 
-      department: 'Risk & Compliance', 
-      totalUsers: 19, 
-      dataOwners: 1, 
-      admins: 0, 
-      businessUsers: 18,
-      datasets: ['All SEC Filings', 'Audit Logs'] 
-    },
-    { 
-      department: 'Equity Research', 
-      totalUsers: 18, 
-      dataOwners: 2, 
-      admins: 0, 
-      businessUsers: 16,
-      datasets: ['All SEC Filings'] 
-    },
-    { 
-      department: 'Asset Management', 
-      totalUsers: 15, 
-      dataOwners: 1, 
-      admins: 0, 
-      businessUsers: 14,
-      datasets: ['SEC Filings - AAPL', 'SEC Filings - TSLA'] 
-    },
-    { 
-      department: 'Treasury & Operations', 
-      totalUsers: 12, 
-      dataOwners: 0, 
-      admins: 0, 
-      businessUsers: 12,
-      datasets: ['SEC Filings - MSFT'] 
-    },
-    { 
-      department: 'Corporate Development', 
-      totalUsers: 8, 
-      dataOwners: 0, 
-      admins: 2, 
-      businessUsers: 6,
-      datasets: ['All Platform Resources', 'System Configuration'] 
-    },
-  ];
-
-  // Data for stacked bar chart
-  const accessDistributionData = departmentAccessData.map(dept => ({
-    department: dept.department.split(' ')[0], // Shortened names
-    'Business Users': dept.businessUsers,
-    'Data Owners': dept.dataOwners,
-    'Admins': dept.admins
-  }));
-
-  const getAccessIcon = (hasAccess) => {
-    return hasAccess ? (
-      <span className="inline-flex items-center justify-center w-6 h-6 bg-green-100 rounded-full">
-        <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-        </svg>
-      </span>
-    ) : (
-      <span className="inline-flex items-center justify-center w-6 h-6 bg-red-100 rounded-full">
-        <svg className="w-4 h-4 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </span>
-    );
-  };
-
-  // Drill-down handlers
-  const handleCostPieClick = (data) => {
-    let detailData = [];
-    if (data.id === 'Infrastructure') {
-      detailData = [
-        { name: 'ECS Fargate', cost: 4100, description: 'Container orchestration' },
-        { name: 'Application Load Balancer', cost: 1850, description: 'Traffic distribution' },
-        { name: 'S3 Storage', cost: 950, description: 'Data storage' },
-        { name: 'CloudWatch', cost: 720, description: 'Monitoring & logs' },
-        { name: 'ECR & Networking', cost: 580, description: 'Container registry' }
-      ];
-    } else if (data.id === 'AI/ML APIs') {
-      detailData = [
-        { name: 'OpenAI API', cost: 1800, description: 'GPT-4 queries' },
-        { name: 'Embedding Services', cost: 1000, description: 'Vector embeddings' },
-        { name: 'Other AI Services', cost: 400, description: 'Additional ML tools' }
-      ];
-    } else {
-      detailData = [
-        { name: 'Data Transfer', cost: 450, description: 'Network egress' },
-        { name: 'Support & Licenses', cost: 350, description: 'AWS support plan' },
-        { name: 'Miscellaneous', cost: 250, description: 'Other services' }
-      ];
+  // Check if user is admin or auditor (can see all divisions)
+  const isAdmin = currentUser?.account === 'all' || currentUser?.division === 'all';
+  
+  // Get user's division for non-admin users - directly from user object
+  const getUserDivision = () => {
+    if (!currentUser) return null;
+    
+    // Admin and auditor can see all divisions
+    if (currentUser.account === 'all' || currentUser.division === 'all') {
+      return null; // null means show all
     }
     
-    setDrillDownModal({
-      isOpen: true,
-      title: `${data.label} Cost Breakdown`,
-      data: detailData,
-      type: 'cost'
-    });
-  };
-
-  const handleEnvironmentPieClick = (data) => {
-    const envData = environmentCostData.find(e => e.environment === data.id);
-    const detailData = departmentData
-      .filter(dept => dept.development > 0 || dept.uat > 0 || dept.production > 0)
-      .map(dept => {
-        let useCases = 0;
-        let cost = 0;
-        if (data.id === 'Development') {
-          useCases = dept.development;
-          cost = Math.round(dept.monthlyCost * 0.4);
-        } else if (data.id === 'UAT') {
-          useCases = dept.uat;
-          cost = Math.round(dept.monthlyCost * 0.35);
-        } else {
-          useCases = dept.production;
-          cost = Math.round(dept.monthlyCost * 0.25);
-        }
-        return {
-          name: dept.department,
-          useCases,
-          cost,
-          users: dept.users
-        };
-      })
-      .filter(d => d.useCases > 0)
-      .sort((a, b) => b.cost - a.cost);
-
-    setDrillDownModal({
-      isOpen: true,
-      title: `${data.label} Environment Details`,
-      data: detailData,
-      type: 'environment'
-    });
-  };
-
-  const closeDrillDownModal = () => {
-    setDrillDownModal({
-      isOpen: false,
-      title: '',
-      data: null,
-      type: ''
-    });
-  };
-
-  useEffect(() => {
-    setTimeout(() => {
-      setLoading(false);
-    }, 500);
+    // Map division name to division key
+    const divisionMap = {
+      'Sales & Trading': 'sales_trading',
+      'Research': 'research',
+      'Risk Management': 'risk_mgmt',
+      'Compliance': 'compliance',
+      'Operations': 'operations',
+      'Asset & Wealth Management': 'asset_wealth'
+    };
     
-    // Fetch infrastructure metrics
-    const fetchInfraMetrics = async () => {
-      try {
-        const response = await axios.get('/infrastructure');
-        if (response.data && !response.data.error) {
-          setInfraMetrics({
-            loading: false,
-            error: null,
-            ...response.data
-          });
-        } else {
-          setInfraMetrics(prev => ({
-            ...prev,
-            loading: false,
-            error: response.data.error || response.data.message
-          }));
-        }
-      } catch (error) {
-        console.error('Failed to fetch infrastructure metrics:', error);
-        setInfraMetrics(prev => ({
-          ...prev,
-          loading: false,
-          error: 'Failed to fetch AWS metrics'
-        }));
+    return divisionMap[currentUser.division] || null;
+  };
+
+  // AWS Account Details - Updated with new division structure
+  // Environment distribution: Development (most use cases) > UAT > Production (least use cases)
+  const awsAccountDetails = [
+    // Sales & Trading - NVDA, TSLA focus (High-volume trading stocks)
+    { id: 'aws-st-001', name: 'Sales & Trading Prod', division: 'sales_trading', region: 'us-east-1', cost: 3800, useCases: 6, users: 16, environment: 'Production', datasets: 3, useCaseNames: ['Financial Analysis', 'Risk Assessment', 'Market Intelligence', 'Comparative Analysis', 'Peer Benchmarking', 'Trend Prediction'] },
+    { id: 'aws-st-002', name: 'Trading UAT', division: 'sales_trading', region: 'eu-west-1', cost: 3200, useCases: 9, users: 12, environment: 'UAT', datasets: 2, useCaseNames: ['Financial Analysis', 'Risk Assessment', 'Market Intelligence', 'Comparative Analysis', 'Peer Benchmarking', 'Trend Prediction', 'Anomaly Detection', 'Document Summarization', 'MD&A Analysis'] },
+    { id: 'aws-st-003', name: 'Trading Development', division: 'sales_trading', region: 'ap-southeast-1', cost: 2800, useCases: 12, users: 10, environment: 'Development', datasets: 2, useCaseNames: ['Financial Analysis', 'Risk Assessment', 'Market Intelligence', 'Comparative Analysis', 'Peer Benchmarking', 'Trend Prediction', 'Anomaly Detection', 'Document Summarization', 'MD&A Analysis', 'Sentiment Analysis', 'Revenue Forecasting', 'Market Share Analysis'] },
+    // Research - All datasets (NVDA, TSLA, AAPL, MSFT, GOOG)
+    { id: 'aws-res-001', name: 'Research Production', division: 'research', region: 'us-east-1', cost: 3100, useCases: 7, users: 15, environment: 'Production', datasets: 4, useCaseNames: ['Research Synthesis', 'Financial Analysis', 'Document Summarization', 'Comparative Analysis', 'Trend Prediction', 'Market Intelligence', 'Peer Benchmarking'] },
+    { id: 'aws-res-002', name: 'Research UAT', division: 'research', region: 'us-east-1', cost: 2500, useCases: 10, users: 13, environment: 'UAT', datasets: 2, useCaseNames: ['Research Synthesis', 'Financial Analysis', 'Document Summarization', 'Comparative Analysis', 'Trend Prediction', 'Market Intelligence', 'Peer Benchmarking', 'Sentiment Analysis', 'Anomaly Detection', 'Risk Assessment'] },
+    { id: 'aws-res-003', name: 'Research Development', division: 'research', region: 'us-west-2', cost: 2200, useCases: 14, users: 11, environment: 'Development', datasets: 3, useCaseNames: ['Research Synthesis', 'Financial Analysis', 'Document Summarization', 'Comparative Analysis', 'Trend Prediction', 'Market Intelligence', 'Peer Benchmarking', 'Sentiment Analysis', 'Anomaly Detection', 'Risk Assessment', 'Revenue Forecasting', 'Market Share Analysis', 'Industry Trend Analysis', 'Patent Analysis'] },
+    // Risk Management - AAPL, MSFT focus (Large caps with detailed risk data)
+    { id: 'aws-rm-001', name: 'Risk Mgmt Production', division: 'risk_mgmt', region: 'us-east-1', cost: 4100, useCases: 8, users: 22, environment: 'Production', datasets: 3, useCaseNames: ['Risk Assessment', 'Financial Analysis', 'Anomaly Detection', 'MD&A Analysis', 'Document Summarization', 'Trend Prediction', 'Market Intelligence', 'Comparative Analysis'] },
+    { id: 'aws-rm-002', name: 'Risk Mgmt UAT', division: 'risk_mgmt', region: 'us-east-1', cost: 3500, useCases: 11, users: 18, environment: 'UAT', datasets: 2, useCaseNames: ['Risk Assessment', 'Financial Analysis', 'Anomaly Detection', 'MD&A Analysis', 'Document Summarization', 'Trend Prediction', 'Market Intelligence', 'Comparative Analysis', 'Peer Benchmarking', 'Sentiment Analysis', 'Scenario Analysis'] },
+    { id: 'aws-rm-003', name: 'Risk Mgmt Development', division: 'risk_mgmt', region: 'us-west-2', cost: 2900, useCases: 15, users: 14, environment: 'Development', datasets: 2, useCaseNames: ['Risk Assessment', 'Financial Analysis', 'Anomaly Detection', 'MD&A Analysis', 'Document Summarization', 'Trend Prediction', 'Market Intelligence', 'Comparative Analysis', 'Peer Benchmarking', 'Sentiment Analysis', 'Scenario Analysis', 'Stress Testing', 'VaR Calculation', 'Credit Risk Scoring', 'Liquidity Analysis'] },
+    // Compliance - Focus on regulatory data
+    { id: 'aws-comp-001', name: 'Compliance Production', division: 'compliance', region: 'us-east-1', cost: 2800, useCases: 5, users: 14, environment: 'Production', datasets: 2, useCaseNames: ['MD&A Analysis', 'Risk Assessment', 'Document Summarization', 'Anomaly Detection', 'Financial Analysis'] },
+    { id: 'aws-comp-002', name: 'Compliance UAT', division: 'compliance', region: 'eu-west-1', cost: 2200, useCases: 8, users: 10, environment: 'UAT', datasets: 2, useCaseNames: ['MD&A Analysis', 'Risk Assessment', 'Document Summarization', 'Anomaly Detection', 'Financial Analysis', 'Sentiment Analysis', 'Trend Prediction', 'Market Intelligence'] },
+    { id: 'aws-comp-003', name: 'Compliance Development', division: 'compliance', region: 'us-east-1', cost: 1800, useCases: 11, users: 8, environment: 'Development', datasets: 1, useCaseNames: ['MD&A Analysis', 'Risk Assessment', 'Document Summarization', 'Anomaly Detection', 'Financial Analysis', 'Sentiment Analysis', 'Trend Prediction', 'Market Intelligence', 'Policy Analysis', 'Audit Trail Analysis', 'Transaction Monitoring'] },
+    // Operations - MSFT, GOOG focus (Tech giants with operational data)
+    { id: 'aws-ops-001', name: 'Operations Production', division: 'operations', region: 'us-east-1', cost: 3200, useCases: 6, users: 16, environment: 'Production', datasets: 2, useCaseNames: ['Financial Analysis', 'Document Summarization', 'Comparative Analysis', 'Trend Prediction', 'Anomaly Detection', 'Market Intelligence'] },
+    { id: 'aws-ops-002', name: 'Operations UAT', division: 'operations', region: 'ap-southeast-1', cost: 2600, useCases: 9, users: 12, environment: 'UAT', datasets: 2, useCaseNames: ['Financial Analysis', 'Document Summarization', 'Comparative Analysis', 'Trend Prediction', 'Anomaly Detection', 'Market Intelligence', 'Risk Assessment', 'Peer Benchmarking', 'Revenue Forecasting'] },
+    { id: 'aws-ops-003', name: 'Operations Development', division: 'operations', region: 'us-west-2', cost: 2100, useCases: 13, users: 10, environment: 'Development', datasets: 1, useCaseNames: ['Financial Analysis', 'Document Summarization', 'Comparative Analysis', 'Trend Prediction', 'Anomaly Detection', 'Market Intelligence', 'Risk Assessment', 'Peer Benchmarking', 'Revenue Forecasting', 'Process Optimization', 'Efficiency Analysis', 'Cost Analysis', 'Performance Metrics'] },
+    // Asset & Wealth Management - AAPL, MSFT, GOOG focus (Blue chip stocks)
+    { id: 'aws-awm-001', name: 'Wealth Mgmt Production', division: 'asset_wealth', region: 'us-east-1', cost: 2100, useCases: 4, users: 12, environment: 'Production', datasets: 2, useCaseNames: ['Financial Analysis', 'Peer Benchmarking', 'Comparative Analysis', 'Trend Prediction'] },
+    { id: 'aws-awm-002', name: 'Wealth Mgmt UAT', division: 'asset_wealth', region: 'us-west-2', cost: 1800, useCases: 7, users: 10, environment: 'UAT', datasets: 1, useCaseNames: ['Financial Analysis', 'Peer Benchmarking', 'Comparative Analysis', 'Trend Prediction', 'Market Intelligence', 'Risk Assessment', 'Document Summarization'] },
+    { id: 'aws-awm-003', name: 'Wealth Mgmt Development', division: 'asset_wealth', region: 'eu-west-1', cost: 1400, useCases: 10, users: 6, environment: 'Development', datasets: 1, useCaseNames: ['Financial Analysis', 'Peer Benchmarking', 'Comparative Analysis', 'Trend Prediction', 'Market Intelligence', 'Risk Assessment', 'Document Summarization', 'Sentiment Analysis', 'Revenue Forecasting', 'Portfolio Optimization'] }
+  ];
+
+  // Division master data - Updated structure with 6 divisions
+  const divisionData = {
+    sales_trading: { name: 'Sales & Trading', shortName: 'Sales & Trading', color: '#1e40af' },
+    research: { name: 'Research', shortName: 'Research', color: '#3b82f6' },
+    risk_mgmt: { name: 'Risk Management', shortName: 'Risk Management', color: '#60a5fa' },
+    compliance: { name: 'Compliance', shortName: 'Compliance', color: '#93c5fd' },
+    operations: { name: 'Operations', shortName: 'Operations', color: '#2563eb' },
+    asset_wealth: { name: 'Asset & Wealth Management', shortName: 'Asset & Wealth Mgmt', color: '#1d4ed8' }
+  };
+
+  // Generate daily cost data (last 30 days)
+  const generateDailyCostData = () => {
+    const data = [];
+    const today = new Date();
+    for (let i = 29; i >= 0; i--) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - i);
+      const dayIndex = 29 - i;
+      
+      data.push({
+        date: `${date.getMonth() + 1}/${date.getDate()}`,
+        infrastructure: 650 + Math.random() * 100 + dayIndex * 5,
+        compute: 420 + Math.random() * 80 + dayIndex * 3,
+        storage: 180 + Math.random() * 40 + dayIndex * 1.5,
+        network: 90 + Math.random() * 20 + dayIndex * 0.8,
+        ai_ml: 250 + Math.random() * 60 + dayIndex * 4
+      });
+    }
+    return data;
+  };
+
+  const dailyCostData = useMemo(() => generateDailyCostData(), []);
+
+  // Filter data based on user role and selections
+  const getFilteredAccounts = () => {
+    let accounts = awsAccountDetails;
+    
+    // Non-admin users see only their division
+    if (!isAdmin) {
+      const userDivision = getUserDivision();
+      if (userDivision) {
+        accounts = accounts.filter(acc => acc.division === userDivision);
       }
-    };
+    } else {
+      // Admin filtering
+      if (selectedDivision !== 'all') {
+        accounts = accounts.filter(acc => acc.division === selectedDivision);
+      }
+      if (selectedAccount !== 'all') {
+        accounts = accounts.filter(acc => acc.id === selectedAccount);
+      }
+    }
     
-    fetchInfraMetrics();
-    
-    // Refresh infrastructure metrics every 30 seconds
-    const interval = setInterval(fetchInfraMetrics, 30000);
-    
-    return () => clearInterval(interval);
-  }, []);
-
-  const getMaturityColor = (maturity) => {
-    const colors = {
-      'Advanced': 'text-green-700 bg-green-50 border-green-200',
-      'Intermediate': 'text-blue-700 bg-blue-50 border-blue-200',
-      'Early': 'text-yellow-700 bg-yellow-50 border-yellow-200',
-      'Pilot': 'text-purple-700 bg-purple-50 border-purple-200'
-    };
-    return colors[maturity] || 'text-gray-700 bg-gray-50 border-gray-200';
+    return accounts;
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen bg-slate-50">
-        <div className="text-slate-600">Loading dashboard...</div>
-      </div>
-    );
-  }
+  const filteredAccounts = useMemo(() => getFilteredAccounts(), [selectedDivision, selectedAccount, isAdmin]);
+
+  // Calculate metrics
+  const metrics = useMemo(() => {
+    const accounts = filteredAccounts;
+    const totalCost = accounts.reduce((sum, acc) => sum + acc.cost, 0);
+    const totalUseCases = accounts.reduce((sum, acc) => sum + acc.useCases, 0);
+    const totalUsers = accounts.reduce((sum, acc) => sum + acc.users, 0);
+    const totalDatasets = accounts.reduce((sum, acc) => sum + acc.datasets, 0);
+
+    const previousMonthCost = totalCost * 0.93; // Simulate 7% increase
+    const costChange = ((totalCost - previousMonthCost) / previousMonthCost * 100).toFixed(1);
+
+    return {
+      accountCount: accounts.length,
+      totalCost,
+      totalUseCases,
+      totalUsers,
+      totalDatasets,
+      costChange,
+      previousMonthCost
+    };
+  }, [filteredAccounts]);
+
+  // Division aggregated data for charts
+  const divisionMetrics = useMemo(() => {
+    if (!isAdmin && getUserDivision()) {
+      // Single division view for non-admin
+      const userDiv = getUserDivision();
+      const divAccounts = awsAccountDetails.filter(acc => acc.division === userDiv);
+      return [{
+        division: divisionData[userDiv].name,
+        shortName: divisionData[userDiv].shortName,
+        accounts: divAccounts.length,
+        cost: divAccounts.reduce((sum, acc) => sum + acc.cost, 0),
+        useCases: divAccounts.reduce((sum, acc) => sum + acc.useCases, 0),
+        users: divAccounts.reduce((sum, acc) => sum + acc.users, 0),
+        color: divisionData[userDiv].color
+      }];
+    }
+
+    // Admin view - all divisions
+    return Object.keys(divisionData).map(key => {
+      const divAccounts = awsAccountDetails.filter(acc => acc.division === key);
+      return {
+        division: divisionData[key].name,
+        shortName: divisionData[key].shortName,
+        accounts: divAccounts.length,
+        cost: divAccounts.reduce((sum, acc) => sum + acc.cost, 0),
+        useCases: divAccounts.reduce((sum, acc) => sum + acc.useCases, 0),
+        users: divAccounts.reduce((sum, acc) => sum + acc.users, 0),
+        color: divisionData[key].color
+      };
+    });
+  }, [isAdmin]);
+
+  // Cost breakdown by category - updated to respect filters
+  const costByCategory = useMemo(() => {
+    const totalCost = metrics.totalCost;
+    return [
+      { name: 'Infrastructure', value: totalCost * 0.38, percentage: 38 },
+      { name: 'Compute (ECS)', value: totalCost * 0.28, percentage: 28 },
+      { name: 'AI/ML APIs', value: totalCost * 0.18, percentage: 18 },
+      { name: 'Storage', value: totalCost * 0.10, percentage: 10 },
+      { name: 'Networking', value: totalCost * 0.06, percentage: 6 }
+    ];
+  }, [metrics.totalCost]);
+
+  // Cost breakdown by environment
+  const environmentCosts = useMemo(() => {
+    const accounts = filteredAccounts;
+    const prodCost = accounts.filter(a => a.environment === 'Production').reduce((sum, acc) => sum + acc.cost, 0);
+    const uatCost = accounts.filter(a => a.environment === 'UAT').reduce((sum, acc) => sum + acc.cost, 0);
+    const devCost = accounts.filter(a => a.environment === 'Development').reduce((sum, acc) => sum + acc.cost, 0);
+    const total = prodCost + uatCost + devCost;
+
+    return [
+      { name: 'Production', value: prodCost, percentage: total > 0 ? Math.round((prodCost / total) * 100) : 0 },
+      { name: 'UAT', value: uatCost, percentage: total > 0 ? Math.round((uatCost / total) * 100) : 0 },
+      { name: 'Development', value: devCost, percentage: total > 0 ? Math.round((devCost / total) * 100) : 0 }
+    ];
+  }, [filteredAccounts]);
+
+  // Handler functions
+  const handleCardClick = (type) => {
+    setDrillDownView(type);
+  };
+
+  const handleDivisionClick = (divisionKey) => {
+    if (isAdmin) {
+      // Open modal instead of just filtering
+      setDivisionDetailModal(divisionKey);
+    }
+  };
+
+  const handleAccountClick = (accountId) => {
+    if (isAdmin) {
+      setSelectedAccount(accountId);
+      setDrillDownView(null);
+    }
+  };
+
+  const clearFilters = () => {
+    setSelectedDivision('all');
+    setSelectedAccount('all');
+  };
+
+  // Get division-specific data for modal - made into useMemo to ensure reactivity
+  const getDivisionData = useMemo(() => {
+    return (divisionKey, timeRange) => {
+      const divAccounts = awsAccountDetails.filter(acc => acc.division === divisionKey);
+      const totalCost = divAccounts.reduce((sum, acc) => sum + acc.cost, 0);
+      
+      // Generate division-specific daily cost trend based on time range
+      const generateDivisionTrend = (range) => {
+        const data = [];
+        const today = new Date();
+        let days;
+        
+        switch(range) {
+          case '14d':
+            days = 14;
+            break;
+          case '30d':
+            days = 30;
+            break;
+          case '90d':
+            days = 90;
+            break;
+          default:
+            days = 14;
+        }
+        
+        const baseCost = totalCost / 30; // Average daily cost
+        
+        for (let i = days - 1; i >= 0; i--) {
+          const date = new Date(today);
+          date.setDate(date.getDate() - i);
+          const dayIndex = days - 1 - i;
+          const variance = 0.85 + Math.random() * 0.3; // 85%-115% variance
+          
+          data.push({
+            date: `${date.getMonth() + 1}/${date.getDate()}`,
+            cost: baseCost * variance
+          });
+        }
+        return data;
+      };
+      
+      // Group use cases by environment with detailed metrics
+      const useCasesByEnvironment = divAccounts.reduce((acc, account) => {
+        if (!acc[account.environment]) {
+          acc[account.environment] = {
+            names: [],
+            count: 0,
+            accounts: 0,
+            users: 0,
+            cost: 0
+          };
+        }
+        acc[account.environment].names.push(...(account.useCaseNames || []));
+        acc[account.environment].count += account.useCases;
+        acc[account.environment].accounts += 1;
+        acc[account.environment].users += account.users;
+        acc[account.environment].cost += account.cost;
+        return acc;
+      }, {});
+      
+      return {
+        accounts: divAccounts,
+        metrics: {
+          totalCost,
+          useCases: divAccounts.reduce((sum, acc) => sum + acc.useCases, 0),
+          users: divAccounts.reduce((sum, acc) => sum + acc.users, 0),
+          accountCount: divAccounts.length
+        },
+        trendData: generateDivisionTrend(timeRange),
+        useCasesByEnvironment,
+        costByCategory: (() => {
+          // Dynamic cost distribution based on division characteristics
+          // Different divisions have different infrastructure needs
+          const divisionRatios = {
+            'sales_trading': { infrastructure: 0.35, compute: 0.30, aiml: 0.20, storage: 0.09, networking: 0.06 },
+            'research': { infrastructure: 0.32, compute: 0.25, aiml: 0.25, storage: 0.12, networking: 0.06 },
+            'risk_mgmt': { infrastructure: 0.42, compute: 0.28, aiml: 0.15, storage: 0.10, networking: 0.05 },
+            'compliance': { infrastructure: 0.40, compute: 0.22, aiml: 0.18, storage: 0.14, networking: 0.06 },
+            'operations': { infrastructure: 0.36, compute: 0.32, aiml: 0.14, storage: 0.12, networking: 0.06 },
+            'asset_wealth': { infrastructure: 0.33, compute: 0.27, aiml: 0.22, storage: 0.11, networking: 0.07 }
+          };
+          
+          const ratios = divisionRatios[divisionKey] || { infrastructure: 0.35, compute: 0.28, aiml: 0.18, storage: 0.12, networking: 0.07 };
+          
+          const infrastructure = totalCost * ratios.infrastructure;
+          const compute = totalCost * ratios.compute;
+          const aiml = totalCost * ratios.aiml;
+          const storage = totalCost * ratios.storage;
+          const networking = totalCost * ratios.networking;
+          const sum = infrastructure + compute + aiml + storage + networking;
+          
+          return [
+            { name: 'Infrastructure', value: infrastructure, percentage: Math.round((infrastructure / sum) * 100) },
+            { name: 'Compute (ECS)', value: compute, percentage: Math.round((compute / sum) * 100) },
+            { name: 'AI/ML APIs', value: aiml, percentage: Math.round((aiml / sum) * 100) },
+            { name: 'Storage', value: storage, percentage: Math.round((storage / sum) * 100) },
+            { name: 'Networking', value: networking, percentage: Math.round((networking / sum) * 100) }
+          ];
+        })(),
+        environmentCosts: (() => {
+          const prodCost = divAccounts.filter(a => a.environment === 'Production').reduce((sum, acc) => sum + acc.cost, 0);
+          const uatCost = divAccounts.filter(a => a.environment === 'UAT').reduce((sum, acc) => sum + acc.cost, 0);
+          const devCost = divAccounts.filter(a => a.environment === 'Development').reduce((sum, acc) => sum + acc.cost, 0);
+          const total = prodCost + uatCost + devCost;
+          return [
+            { name: 'Production', value: prodCost, percentage: total > 0 ? Math.round((prodCost / total) * 100) : 0 },
+            { name: 'UAT', value: uatCost, percentage: total > 0 ? Math.round((uatCost / total) * 100) : 0 },
+            { name: 'Development', value: devCost, percentage: total > 0 ? Math.round((devCost / total) * 100) : 0 }
+          ];
+        })()
+      };
+    };
+  }, [awsAccountDetails]);
+
+  // Color scheme
+  const CHART_COLORS = {
+    blue: ['#1e40af', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe'],
+    status: {
+      high: '#ef4444',
+      medium: '#f59e0b',
+      low: '#10b981',
+      info: '#3b82f6'
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 overflow-x-hidden">
-      <div className="max-w-[1400px] mx-auto w-full">
-        
-        {/* Header */}
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
+      <div className="max-w-7xl mx-auto w-full">
         <PageHeader 
           title="Dashboard"
-          description="Platform adoption, use case analytics, and cost metrics"
+          description={isAdmin ? "Platform-wide analytics and performance metrics" : `${divisionData[getUserDivision()]?.name || 'Your'} Division Analytics`}
         />
 
-        <div className="px-4 sm:px-6 lg:px-8 pb-6">
-        {/* Platform Overview - No Tabs */}
-        <div className="bg-white shadow-md rounded-xl border-2 border-blue-100 p-8">
-          <div className="space-y-8">
-            
-            {/* Key Metrics Section */}
-            <div>
-              <div className="mb-6">
-                <h3 className="text-2xl font-semibold text-blue-900 mb-2">Business Performance</h3>
-                <p className="text-sm text-gray-600">
-                  Key performance indicators tracking platform value, adoption, and ROI
-                </p>
-              </div>
-
-              {/* KPI Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                          </svg>
-                        </div>
-                      </div>
-                      <div className="text-xs text-gray-600 mb-1">Total Use Cases</div>
-                      <div className="text-3xl font-bold text-blue-900">{metrics.totalUseCases}</div>
-                      <div className="text-xs text-gray-500 mt-2">Across {metrics.businessUnits} business units</div>
-                    </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-                          </svg>
-                        </div>
-                      </div>
-                      <div className="text-xs text-gray-600 mb-1">Active Users</div>
-                      <div className="text-3xl font-bold text-blue-900">{metrics.totalUsers}</div>
-                      <div className="text-xs text-gray-500 mt-2">Monthly active users</div>
-                    </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                          </svg>
-                        </div>
-                      </div>
-                      <div className="text-xs text-gray-600 mb-1">Production Use Cases</div>
-                      <div className="text-3xl font-bold text-blue-900">{metrics.productionCount}</div>
-                      <div className="text-xs text-gray-500 mt-2">
-                      </div>
-                    </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                          </svg>
-                        </div>
-                      </div>
-                      <div className="text-xs text-gray-600 mb-1">Platform Cost</div>
-                      <div className="text-3xl font-bold text-blue-900">${(metrics.monthlyCost * 12 / 1000).toFixed(0)}k</div>
-                    </div>
-                    <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-800 to-blue-900 rounded-lg flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                          </svg>
-                        </div>
-                      </div>
-                      <div className="text-xs text-gray-600 mb-1">Adoption Growth</div>
-                      <div className="text-3xl font-bold text-blue-900">+24%</div>
-                      <div className="text-xs text-gray-500 mt-2">Quarter over quarter</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Cloud Infrastructure */}
-                <div>
-                  <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-blue-900 mb-2">Cloud Infrastructure</h3>
-                    <p className="text-sm text-gray-600">
-                      Real-time AWS infrastructure health and performance metrics
-                    </p>
-                  </div>
-
-                  {infraMetrics.loading ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      <div className="bg-white shadow-lg rounded-xl p-5 border-2 border-blue-100">
-                        <div className="text-sm text-gray-500">Loading metrics...</div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      
-                      {/* System Health */}
-                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="w-10 h-10 bg-gradient-to-br from-green-500 to-green-600 rounded-lg flex items-center justify-center">
-                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                          </div>
-                          {infraMetrics.ecs_tasks.status === 'healthy' ? (
-                            <span className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded-full font-medium">Healthy</span>
-                          ) : (
-                            <span className="text-xs px-2 py-1 bg-red-100 text-red-700 rounded-full font-medium">Degraded</span>
-                          )}
-                        </div>
-                        <div className="text-xs text-gray-600 mb-1">System Health</div>
-                        <div className="text-3xl font-bold text-green-600">99.9%</div>
-                        <div className="text-xs text-gray-500 mt-2">
-                          {infraMetrics.ecs_tasks.total_running} containers • {infraMetrics.region || 'us-east-1'}
-                        </div>
-                      </div>
-
-                      {/* Platform Cost */}
-                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
-                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                          </div>
-                          <span className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">AWS</span>
-                        </div>
-                        <div className="text-xs text-gray-600 mb-1">Monthly Cost</div>
-                        <div className="text-3xl font-bold text-blue-600">
-                          ${(metrics.monthlyCost / 1000).toFixed(1)}k
-                        </div>
-                        <div className="text-xs text-gray-500 mt-2">
-                          Infrastructure + AI APIs
-                        </div>
-                      </div>
-
-                      {/* Auto-Scaling */}
-                      <div className="group bg-white shadow-lg hover:shadow-xl rounded-xl p-5 border-2 border-blue-100 transition-all duration-300 hover:-translate-y-1">
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
-                            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                            </svg>
-                          </div>
-                          {infraMetrics.auto_scaling.active ? (
-                            <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-700 rounded-full font-medium">Scaling</span>
-                          ) : (
-                            <span className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded-full font-medium">Stable</span>
-                          )}
-                        </div>
-                        <div className="text-xs text-gray-600 mb-1">Scaling Range</div>
-                        <div className="text-3xl font-bold text-orange-600">
-                          {infraMetrics.auto_scaling.min_tasks}-{infraMetrics.auto_scaling.max_tasks}x
-                        </div>
-                        <div className="text-xs text-gray-500 mt-2">
-                          ECS Fargate • Multi-AZ
-                        </div>
-                      </div>
-
-                    </div>
+        <div className="px-4 sm:px-6 lg:px-8 pb-8">
+          {/* Active Filters - Admin Only */}
+          {isAdmin && (selectedDivision !== 'all' || selectedAccount !== 'all') && (
+            <div className="mb-6 bg-white border-l-4 border-blue-600 rounded-lg p-4 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-4">
+                  <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                  </svg>
+                  <span className="text-sm font-semibold text-gray-700">Active Filters:</span>
+                  {selectedDivision !== 'all' && (
+                    <span className="inline-flex items-center px-3 py-1 rounded-md bg-blue-100 text-blue-800 text-sm font-medium">
+                      {divisionData[selectedDivision].name}
+                    </span>
+                  )}
+                  {selectedAccount !== 'all' && (
+                    <span className="inline-flex items-center px-3 py-1 rounded-md bg-blue-100 text-blue-800 text-sm font-medium">
+                      {awsAccountDetails.find(a => a.id === selectedAccount)?.name}
+                    </span>
                   )}
                 </div>
+                <button
+                  onClick={clearFilters}
+                  className="text-sm font-medium text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-3 py-1.5 rounded-md transition-colors"
+                >
+                  Clear All Filters
+                </button>
+              </div>
+            </div>
+          )}
 
-                {/* Business Unit Adoption */}
-                <div>
-                  <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-blue-900 mb-2">Business Unit Adoption</h3>
-                    <p className="text-sm text-gray-600">
-                      Department-level use case distribution, user engagement, and maturity assessment
-                    </p>
-                  </div>
-
-                  <div className="bg-white shadow-lg rounded-xl overflow-hidden border-2 border-blue-100">
-                    <div className="overflow-x-auto">
-                      <table className="w-full divide-y divide-gray-200">
-                        <thead className="bg-gradient-to-r from-gray-50 to-blue-50">
-                          <tr>
-                            <th className="px-3 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Business Unit
-                            </th>
-                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Dev
-                            </th>
-                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              UAT
-                            </th>
-                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Prod
-                            </th>
-                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Total
-                            </th>
-                            <th className="px-2 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Users
-                            </th>
-                            <th className="px-3 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Maturity
-                            </th>
-                            <th className="px-3 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                              Cost
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="bg-white divide-y divide-slate-200">
-                          {departmentData.map((dept, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50 transition-colors">
-                              <td className="px-3 py-3 whitespace-nowrap">
-                                <div className="text-sm font-medium text-slate-900">{dept.department}</div>
-                              </td>
-                              <td className="px-2 py-3 whitespace-nowrap text-center">
-                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
-                                  {dept.development}
-                                </span>
-                              </td>
-                              <td className="px-2 py-3 whitespace-nowrap text-center">
-                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-orange-100 text-orange-700 text-xs font-semibold">
-                                  {dept.uat}
-                                </span>
-                              </td>
-                              <td className="px-2 py-3 whitespace-nowrap text-center">
-                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-green-100 text-green-700 text-xs font-semibold">
-                                  {dept.production}
-                                </span>
-                              </td>
-                              <td className="px-2 py-3 whitespace-nowrap text-center">
-                                <div className="text-sm font-bold text-slate-900">
-                                  {dept.development + dept.uat + dept.production}
-                                </div>
-                              </td>
-                              <td className="px-2 py-3 whitespace-nowrap text-center">
-                                <div className="text-sm text-slate-900">{dept.users}</div>
-                              </td>
-                              <td className="px-3 py-3 whitespace-nowrap">
-                                <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-md border ${getMaturityColor(dept.maturity)}`}>
-                                  {dept.maturity}
-                                </span>
-                              </td>
-                              <td className="px-3 py-3 whitespace-nowrap text-right">
-                                <div className="text-sm font-semibold text-slate-900">
-                                  ${dept.monthlyCost.toLocaleString()}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+          {/* KPI Cards - Redesigned for clarity */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            {/* AWS Accounts */}
+            <div 
+              onClick={() => isAdmin && handleCardClick('accounts')}
+              className={`bg-white rounded-lg border-2 border-blue-100 p-6 shadow-sm hover:shadow-md transition-all ${isAdmin ? 'cursor-pointer hover:border-blue-300' : ''}`}
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-gray-500 mb-1">AWS Accounts</p>
+                  <p className="text-3xl font-bold text-blue-900">{metrics.accountCount}</p>
                 </div>
-
-                {/* Cost Analysis */}
-                <div>
-                  <div className="mb-6">
-                    <h3 className="text-2xl font-semibold text-blue-900 mb-2">Cost Analysis</h3>
-                    <p className="text-sm text-gray-600">
-                      Platform cost distribution by category
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    {/* Cost Breakdown Pie Chart */}
-                    <div className="bg-white shadow-lg rounded-xl p-6 border-2 border-blue-100">
-                      <h4 className="text-lg font-semibold text-gray-800 mb-4 flex items-center justify-between">
-                        Cost Distribution
-                        <span className="text-xs text-gray-500 font-normal">Click to drill down</span>
-                      </h4>
-                      <div style={{ height: '360px' }} className="cursor-pointer">
-                        <ResponsivePie
-                          data={costPieData}
-                          margin={{ top: 40, right: 40, bottom: 80, left: 40 }}
-                          innerRadius={0.5}
-                          padAngle={2}
-                          cornerRadius={4}
-                          activeOuterRadiusOffset={8}
-                          colors={{ datum: 'data.color' }}
-                          borderWidth={1}
-                          borderColor={{ from: 'color', modifiers: [['darker', 0.2]] }}
-                          enableArcLinkLabels={false}
-                          arcLabelsSkipAngle={10}
-                          arcLabel={(d) => `$${(d.value / 1000).toFixed(1)}k`}
-                          arcLabelsTextColor="#ffffff"
-                          onClick={handleCostPieClick}
-                          legends={[
-                            {
-                              anchor: 'bottom',
-                              direction: 'row',
-                              justify: false,
-                              translateX: 0,
-                              translateY: 56,
-                              itemsSpacing: 20,
-                              itemWidth: 100,
-                              itemHeight: 20,
-                              itemTextColor: '#64748b',
-                              itemDirection: 'left-to-right',
-                              itemOpacity: 1,
-                              symbolSize: 14,
-                              symbolShape: 'circle',
-                              effects: []
-                            }
-                          ]}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Environment Cost Pie Chart */}
-                    <div className="bg-white shadow-lg rounded-xl p-6 border-2 border-blue-100">
-                      <h4 className="text-lg font-semibold text-gray-800 mb-4 flex items-center justify-between">
-                        Cost by Environment
-                        <span className="text-xs text-gray-500 font-normal">Click to drill down</span>
-                      </h4>
-                      <div style={{ height: '360px' }} className="cursor-pointer">
-                        <ResponsivePie
-                          data={environmentCostPieData}
-                          margin={{ top: 40, right: 40, bottom: 80, left: 40 }}
-                          innerRadius={0.5}
-                          padAngle={2}
-                          cornerRadius={4}
-                          activeOuterRadiusOffset={8}
-                          colors={{ datum: 'data.color' }}
-                          borderWidth={1}
-                          borderColor={{ from: 'color', modifiers: [['darker', 0.2]] }}
-                          enableArcLinkLabels={false}
-                          arcLabelsSkipAngle={10}
-                          arcLabel={(d) => `$${(d.value / 1000).toFixed(1)}k`}
-                          arcLabelsTextColor="#ffffff"
-                          onClick={handleEnvironmentPieClick}
-                          legends={[
-                            {
-                              anchor: 'bottom',
-                              direction: 'row',
-                              justify: false,
-                              translateX: 0,
-                              translateY: 56,
-                              itemsSpacing: 20,
-                              itemWidth: 100,
-                              itemHeight: 20,
-                              itemTextColor: '#64748b',
-                              itemDirection: 'left-to-right',
-                              itemOpacity: 1,
-                              symbolSize: 14,
-                              symbolShape: 'circle',
-                              effects: []
-                            }
-                          ]}
-                        />
-                      </div>
-                    </div>
-                  </div>
+                <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
+                  <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+                  </svg>
                 </div>
+              </div>
+              <div className="flex items-center text-xs text-gray-600">
+                <span className="font-medium">Active Use Cases:</span>
+                <span className="ml-2 font-semibold text-blue-600">{metrics.totalUseCases}</span>
+              </div>
+            </div>
 
+            {/* Total Cost */}
+            <div 
+              onClick={() => isAdmin && handleCardClick('cost')}
+              className={`bg-white rounded-lg border-2 border-blue-100 p-6 shadow-sm hover:shadow-md transition-all ${isAdmin ? 'cursor-pointer hover:border-blue-300' : ''}`}
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-gray-500 mb-1">Monthly Cost</p>
+                  <p className="text-3xl font-bold text-blue-900">${(metrics.totalCost / 1000).toFixed(1)}k</p>
+                </div>
+                <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
+                  <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+              </div>
+              <div className="flex items-center text-xs">
+                <span className={`font-semibold ${parseFloat(metrics.costChange) > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                  {parseFloat(metrics.costChange) > 0 ? '↑' : '↓'} {Math.abs(metrics.costChange)}%
+                </span>
+                <span className="ml-2 text-gray-600">vs last month</span>
+              </div>
+            </div>
+
+            {/* Active Use Cases */}
+            <div 
+              onClick={() => isAdmin && handleCardClick('usecases')}
+              className={`bg-white rounded-lg border-2 border-blue-100 p-6 shadow-sm hover:shadow-md transition-all ${isAdmin ? 'cursor-pointer hover:border-blue-300' : ''}`}
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-gray-500 mb-1">Active Use Cases</p>
+                  <p className="text-3xl font-bold text-blue-900">{metrics.totalUseCases}</p>
+                </div>
+                <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
+                  <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                  </svg>
+                </div>
+              </div>
+              <div className="flex items-center text-xs text-gray-600">
+                <span className="font-medium">Across</span>
+                <span className="ml-1 font-semibold text-blue-600">{metrics.accountCount} {metrics.accountCount === 1 ? 'account' : 'accounts'}</span>
+              </div>
+            </div>
+
+            {/* Active Users */}
+            <div className="bg-white rounded-lg border-2 border-blue-100 p-6 shadow-sm">
+              <div className="flex items-start justify-between mb-4">
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-gray-500 mb-1">Active Users</p>
+                  <p className="text-3xl font-bold text-blue-900">{metrics.totalUsers}</p>
+                </div>
+                <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
+                  <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                  </svg>
+                </div>
+              </div>
+              <div className="flex items-center text-xs text-gray-600">
+                <span className="font-medium">Monthly active platform users</span>
               </div>
             </div>
           </div>
 
-        {/* Action Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
-          <button
-            onClick={() => navigate('/use-cases/sec_filings_msft')}
-            className="group bg-white shadow-md hover:shadow-lg rounded-xl p-6 border-2 border-blue-100 transition-all duration-200 text-left"
-          >
-            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
-              <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
+          {/* Holistic Platform Analytics */}
+          <div className="bg-white rounded-lg border-2 border-blue-100 p-6 shadow-sm mb-8">
+            <div className="mb-6">
+              <h3 className="text-lg font-bold text-blue-900">Platform Analytics Overview</h3>
+              <p className="text-sm text-gray-500 mt-1">Comprehensive division performance matrix</p>
             </div>
-            <div className="text-blue-600 font-semibold text-lg mb-2">Explore Use Cases</div>
-            <div className="text-sm text-gray-600">View detailed use case implementations and run AI workflows</div>
-          </button>
 
-          <button
-            onClick={() => navigate('/governance')}
-            className="group bg-white shadow-md hover:shadow-lg rounded-xl p-6 border-2 border-blue-100 transition-all duration-200 text-left"
-          >
-            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
-              <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-              </svg>
+            {/* Advanced Multi-Metric Visualization */}
+            <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+              <ResponsiveContainer width="100%" height={400}>
+                <BarChart data={divisionMetrics}>
+                  <defs>
+                    <linearGradient id="costGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#1e40af" stopOpacity={0.9}/>
+                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.6}/>
+                    </linearGradient>
+                    <linearGradient id="useCaseGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#60a5fa" stopOpacity={0.9}/>
+                      <stop offset="95%" stopColor="#93c5fd" stopOpacity={0.6}/>
+                    </linearGradient>
+                    <linearGradient id="userGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2563eb" stopOpacity={0.9}/>
+                      <stop offset="95%" stopColor="#60a5fa" stopOpacity={0.6}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis 
+                    dataKey="shortName" 
+                    stroke="#6b7280"
+                    style={{ fontSize: '11px', fontWeight: '500' }}
+                    tick={{ fill: '#374151' }}
+                    angle={-20}
+                    textAnchor="end"
+                    height={80}
+                  />
+                  <YAxis 
+                    yAxisId="cost"
+                    orientation="left"
+                    stroke="#1e40af"
+                    style={{ fontSize: '11px' }}
+                    tick={{ fill: '#1e40af' }}
+                    tickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`}
+                    label={{ value: 'Cost ($)', angle: -90, position: 'insideLeft', style: { fill: '#1e40af', fontWeight: 'bold' } }}
+                  />
+                  <YAxis 
+                    yAxisId="metrics"
+                    orientation="right"
+                    stroke="#3b82f6"
+                    style={{ fontSize: '11px' }}
+                    tick={{ fill: '#3b82f6' }}
+                    label={{ value: 'Use Cases / Users', angle: 90, position: 'insideRight', style: { fill: '#3b82f6', fontWeight: 'bold' } }}
+                  />
+                  <Tooltip 
+                    contentStyle={{
+                      backgroundColor: 'white',
+                      border: '2px solid #e5e7eb',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      padding: '12px'
+                    }}
+                    formatter={(value, name) => {
+                      if (name === 'cost') return [`$${value.toLocaleString()}`, 'Monthly Cost'];
+                      if (name === 'useCases') return [value, 'Active Use Cases'];
+                      if (name === 'users') return [value, 'Active Users'];
+                      return [value, name];
+                    }}
+                  />
+                  <Legend 
+                    wrapperStyle={{ paddingTop: '20px' }}
+                    iconType="circle"
+                    formatter={(value) => {
+                      if (value === 'cost') return 'Monthly Cost';
+                      if (value === 'useCases') return 'Use Cases';
+                      if (value === 'users') return 'Active Users';
+                      return value;
+                    }}
+                  />
+                  <Bar 
+                    yAxisId="cost"
+                    dataKey="cost" 
+                    fill="url(#costGradient)"
+                    radius={[8, 8, 0, 0]}
+                    barSize={30}
+                  />
+                  <Bar 
+                    yAxisId="metrics"
+                    dataKey="useCases" 
+                    fill="url(#useCaseGradient)"
+                    radius={[8, 8, 0, 0]}
+                    barSize={30}
+                  />
+                  <Bar 
+                    yAxisId="metrics"
+                    dataKey="users" 
+                    fill="url(#userGradient)"
+                    radius={[8, 8, 0, 0]}
+                    barSize={30}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-            <div className="text-blue-600 font-semibold text-lg mb-2">Governance</div>
-            <div className="text-sm text-gray-600">Access controls, data classification, and compliance</div>
-          </button>
+          </div>
 
-          <button
-            onClick={() => navigate('/datasets')}
-            className="group bg-white shadow-md hover:shadow-lg rounded-xl p-6 border-2 border-blue-100 transition-all duration-200 text-left"
-          >
-            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
-              <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4V7M4 7c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4M4 7c0-2.21 3.79-4 8.5-4s8.5 1.79 8.5 4" />
-              </svg>
+          {/* Division Performance - Admin Only or Single Division for Users */}
+          <div className="bg-white rounded-lg border-2 border-blue-100 p-6 shadow-sm mb-8">
+            <div className="mb-6">
+              <h3 className="text-lg font-bold text-blue-900">
+                {isAdmin ? 'Division Performance Overview' : 'Your Division Performance'}
+              </h3>
+              <p className="text-sm text-gray-500 mt-1">
+                {isAdmin ? 'Click on any division to view detailed analytics and AWS accounts' : 'Resource and cost metrics'}
+              </p>
             </div>
-            <div className="text-blue-600 font-semibold text-lg mb-2">Manage Datasets</div>
-            <div className="text-sm text-gray-600">Configure data sources and knowledge bases</div>
-          </button>
-        </div>
 
-      {/* Drill-Down Modal */}
-      {drillDownModal.isOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto" onClick={closeDrillDownModal}>
-          <div className="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
-            {/* Background overlay */}
-            <div className="fixed inset-0 transition-opacity bg-gray-900 bg-opacity-75" aria-hidden="true"></div>
-
-            {/* Modal panel */}
-            <div 
-              className="inline-block w-full max-w-2xl p-6 my-8 overflow-hidden text-left align-middle transition-all transform bg-white shadow-2xl rounded-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between mb-6 pb-4 border-b border-gray-200">
-                <h3 className="text-2xl font-bold text-gray-900">{drillDownModal.title}</h3>
-                <button
-                  onClick={closeDrillDownModal}
-                  className="text-gray-400 hover:text-gray-600 transition-colors"
-                >
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Content */}
-              <div className="space-y-3 max-h-96 overflow-y-auto">
-                {drillDownModal.type === 'cost' && drillDownModal.data && (
-                  <div className="space-y-3">
-                    {drillDownModal.data.map((item, idx) => (
-                      <div key={idx} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                        <div className="flex-1">
-                          <div className="font-semibold text-gray-900">{item.name}</div>
-                          <div className="text-sm text-gray-600 mt-1">{item.description}</div>
-                        </div>
-                        <div className="text-right ml-4">
-                          <div className="text-lg font-bold text-blue-600">${item.cost.toLocaleString()}</div>
-                          <div className="text-xs text-gray-500">per month</div>
-                        </div>
+            {isAdmin ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {divisionMetrics.map((div, idx) => (
+                  <div
+                    key={idx}
+                    onClick={() => handleDivisionClick(Object.keys(divisionData)[idx])}
+                    className={`rounded-lg p-4 border-2 transition-all cursor-pointer hover:shadow-lg transform hover:-translate-y-1 ${
+                      selectedDivision === Object.keys(divisionData)[idx]
+                        ? 'border-blue-500 bg-blue-50'
+                        : 'border-gray-200 hover:border-blue-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <div className="flex items-center gap-2">
+                        <div 
+                          className="w-3 h-3 rounded-full" 
+                          style={{ backgroundColor: div.color }}
+                        ></div>
+                        <h4 className="font-semibold text-sm text-blue-900">{div.shortName}</h4>
                       </div>
-                    ))}
-                    <div className="flex items-center justify-between p-4 bg-blue-50 rounded-lg border-2 border-blue-200 mt-4">
-                      <div className="font-bold text-gray-900">Total</div>
-                      <div className="text-xl font-bold text-blue-700">
-                        ${drillDownModal.data.reduce((sum, item) => sum + item.cost, 0).toLocaleString()}
+                      <svg className="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                      </svg>
+                    </div>
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-xs text-gray-500">Use Cases</p>
+                        <p className="text-xl font-bold text-blue-900">{div.useCases}</p>
+                      </div>
+                      <div className="pt-2 border-t border-gray-200">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-gray-500">Cost:</span>
+                          <span className="font-semibold text-blue-900">${(div.cost / 1000).toFixed(1)}k</span>
+                        </div>
+                        <div className="flex justify-between text-xs mt-1">
+                          <span className="text-gray-500">Users:</span>
+                          <span className="font-semibold text-blue-900">{div.users}</span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                )}
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                  <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                    <p className="text-sm text-gray-600 mb-1">Total Accounts</p>
+                    <p className="text-2xl font-bold text-blue-900">{divisionMetrics[0]?.accounts || 0}</p>
+                  </div>
+                  <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                    <p className="text-sm text-gray-600 mb-1">Active Use Cases</p>
+                    <p className="text-2xl font-bold text-blue-900">{divisionMetrics[0]?.useCases || 0}</p>
+                  </div>
+                  <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                    <p className="text-sm text-gray-600 mb-1">Monthly Cost</p>
+                    <p className="text-2xl font-bold text-blue-900">${((divisionMetrics[0]?.cost || 0) / 1000).toFixed(1)}k</p>
+                  </div>
+                </div>
 
-                {drillDownModal.type === 'environment' && drillDownModal.data && (
-                  <div className="space-y-3">
-                    {drillDownModal.data.map((item, idx) => (
-                      <div key={idx} className="flex items-start justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                        <div className="flex-1">
-                          <div className="font-semibold text-gray-900">{item.name}</div>
-                          <div className="text-sm text-gray-600 mt-2 space-y-1">
-                            <div>Users: <span className="font-medium text-gray-900">{item.users}</span></div>
-                            <div>Use Cases: <span className="font-medium text-gray-900">{item.useCases}</span></div>
+                {/* Pie Charts for Non-Admin Users */}
+                {(() => {
+                  const userDivisionKey = getUserDivision();
+                  if (!userDivisionKey) return null;
+                  
+                  const divData = getDivisionData(userDivisionKey, '14d');
+                  
+                  return (
+                    <div className="grid grid-cols-2 gap-6">
+                      {/* Cost Distribution by Category */}
+                      <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                        <h3 className="text-sm font-bold text-blue-900 mb-3">Cost Distribution</h3>
+                        <ResponsiveContainer width="100%" height={200}>
+                          <PieChart>
+                            <Pie
+                              data={divData.costByCategory}
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={50}
+                              outerRadius={80}
+                              paddingAngle={2}
+                              dataKey="value"
+                            >
+                              {divData.costByCategory.map((entry, index) => (
+                                <Cell key={`cell-${index}`} fill={CHART_COLORS.blue[index]} />
+                              ))}
+                            </Pie>
+                            <Tooltip 
+                              formatter={(value) => `$${Math.round(value).toLocaleString()}`}
+                              contentStyle={{
+                                backgroundColor: 'white',
+                                border: '2px solid #e5e7eb',
+                                borderRadius: '8px',
+                                fontSize: '12px'
+                              }}
+                            />
+                          </PieChart>
+                        </ResponsiveContainer>
+                        <div className="space-y-1 mt-2">
+                          {divData.costByCategory.map((item, idx) => (
+                            <div key={idx} className="flex items-center justify-between text-xs">
+                              <div className="flex items-center gap-2">
+                                <div 
+                                  className="w-2 h-2 rounded-sm" 
+                                  style={{ backgroundColor: CHART_COLORS.blue[idx] }}
+                                ></div>
+                                <span className="text-gray-700">{item.name}</span>
+                              </div>
+                              <span className="font-semibold text-blue-900">{item.percentage}%</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Environment Breakdown */}
+                      <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                        <h3 className="text-sm font-bold text-blue-900 mb-3">Environment Breakdown</h3>
+                        <ResponsiveContainer width="100%" height={200}>
+                          <PieChart>
+                            <Pie
+                              data={divData.environmentCosts}
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={50}
+                              outerRadius={80}
+                              paddingAngle={2}
+                              dataKey="value"
+                            >
+                              <Cell fill="#1e40af" />
+                              <Cell fill="#60a5fa" />
+                              <Cell fill="#93c5fd" />
+                            </Pie>
+                            <Tooltip 
+                              formatter={(value) => `$${Math.round(value).toLocaleString()}`}
+                              contentStyle={{
+                                backgroundColor: 'white',
+                                border: '2px solid #e5e7eb',
+                                borderRadius: '8px',
+                                fontSize: '12px'
+                              }}
+                            />
+                          </PieChart>
+                        </ResponsiveContainer>
+                        <div className="space-y-1 mt-2">
+                          {divData.environmentCosts.map((item, idx) => (
+                            <div key={idx} className="flex items-center justify-between text-xs">
+                              <div className="flex items-center gap-2">
+                                <div 
+                                  className="w-2 h-2 rounded-sm" 
+                                  style={{ backgroundColor: idx === 0 ? '#1e40af' : idx === 1 ? '#60a5fa' : '#93c5fd' }}
+                                ></div>
+                                <span className="text-gray-700">{item.name}</span>
+                              </div>
+                              <span className="font-semibold text-blue-900">{item.percentage}%</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* AWS Accounts Table for Non-Admin Users */}
+                {(() => {
+                  const userDivisionKey = getUserDivision();
+                  if (!userDivisionKey) return null;
+                  
+                  const divData = getDivisionData(userDivisionKey, '14d');
+                  
+                  return (
+                    <div className="mt-6 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                      <h3 className="text-sm font-bold text-blue-900 mb-3">AWS Accounts</h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-gray-300">
+                              <th className="text-left py-2 px-3 font-semibold text-gray-700">Account Name</th>
+                              <th className="text-left py-2 px-3 font-semibold text-gray-700">Environment</th>
+                              <th className="text-left py-2 px-3 font-semibold text-gray-700">Region</th>
+                              <th className="text-right py-2 px-3 font-semibold text-gray-700">Use Cases</th>
+                              <th className="text-right py-2 px-3 font-semibold text-gray-700">Users</th>
+                              <th className="text-right py-2 px-3 font-semibold text-gray-700">Cost</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {divData.accounts.map((account, idx) => (
+                              <tr key={account.id} className="border-b border-gray-200 hover:bg-white transition-colors">
+                                <td className="py-2 px-3 font-medium text-blue-900">{account.name}</td>
+                                <td className="py-2 px-3">
+                                  <span className={`px-2 py-1 rounded text-xs font-medium ${
+                                    account.environment === 'Production' 
+                                      ? 'bg-green-100 text-green-700' 
+                                      : account.environment === 'UAT'
+                                      ? 'bg-yellow-100 text-yellow-700'
+                                      : 'bg-blue-100 text-blue-700'
+                                  }`}>
+                                    {account.environment}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-gray-600">{account.region}</td>
+                                <td className="py-2 px-3 text-right font-semibold text-blue-900">{account.useCases}</td>
+                                <td className="py-2 px-3 text-right text-gray-700">{account.users}</td>
+                                <td className="py-2 px-3 text-right font-bold text-blue-900">
+                                  ${account.cost.toLocaleString()}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Division Detail Modal */}
+        {divisionDetailModal && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-y-auto">
+              {(() => {
+                const divData = getDivisionData(divisionDetailModal, modalTimeRange);
+                const divInfo = divisionData[divisionDetailModal];
+                
+                return (
+                  <>
+                    {/* Modal Header */}
+                    <div className="sticky top-0 bg-white border-b-2 border-blue-100 px-6 py-4 flex items-center justify-between z-10">
+                      <div className="flex items-center gap-3">
+                        <div 
+                          className="w-4 h-4 rounded-full" 
+                          style={{ backgroundColor: divInfo.color }}
+                        ></div>
+                        <div>
+                          <h2 className="text-xl font-bold text-blue-900">{divInfo.name}</h2>
+                          <p className="text-sm text-gray-500">Division Performance Details</p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setDivisionDetailModal(null);
+                          setModalTimeRange('14d');
+                        }}
+                        className="text-gray-400 hover:text-gray-600 transition-colors"
+                      >
+                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    {/* Modal Content */}
+                    <div className="p-6">
+                      {/* Key Metrics */}
+                      <div className="grid grid-cols-4 gap-4 mb-6">
+                        <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                          <p className="text-xs text-gray-600 mb-1">Total Cost</p>
+                          <p className="text-2xl font-bold text-blue-900">
+                            ${(divData.metrics.totalCost / 1000).toFixed(1)}k
+                          </p>
+                        </div>
+                        <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                          <p className="text-xs text-gray-600 mb-1">AWS Accounts</p>
+                          <p className="text-2xl font-bold text-blue-900">{divData.metrics.accountCount}</p>
+                        </div>
+                        <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                          <p className="text-xs text-gray-600 mb-1">Use Cases</p>
+                          <p className="text-2xl font-bold text-blue-900">{divData.metrics.useCases}</p>
+                        </div>
+                        <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+                          <p className="text-xs text-gray-600 mb-1">Active Users</p>
+                          <p className="text-2xl font-bold text-blue-900">{divData.metrics.users}</p>
+                        </div>
+                      </div>
+
+                      {/* Cost Trend Analysis */}
+                      <div className="bg-gray-50 rounded-lg p-4 border border-gray-200 mb-6">
+                        <div className="flex items-center justify-between mb-3">
+                          <h3 className="text-sm font-bold text-blue-900">Cost Trend Analysis</h3>
+                          <select
+                            value={modalTimeRange}
+                            onChange={(e) => setModalTimeRange(e.target.value)}
+                            className="text-xs border-2 border-gray-200 rounded-lg px-2 py-1 font-medium text-gray-700 focus:border-blue-500 focus:outline-none"
+                          >
+                            <option value="14d">Last 2 Weeks</option>
+                            <option value="30d">Last 30 Days</option>
+                            <option value="90d">Last 3 Months</option>
+                          </select>
+                        </div>
+                        <ResponsiveContainer width="100%" height={150}>
+                          <LineChart data={divData.trendData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                            <XAxis 
+                              dataKey="date" 
+                              stroke="#6b7280"
+                              style={{ fontSize: '10px' }}
+                              tick={{ fill: '#6b7280' }}
+                            />
+                            <YAxis 
+                              stroke="#6b7280"
+                              style={{ fontSize: '10px' }}
+                              tick={{ fill: '#6b7280' }}
+                              tickFormatter={(value) => `$${Math.round(value)}`}
+                            />
+                            <Tooltip 
+                              contentStyle={{
+                                backgroundColor: 'white',
+                                border: '2px solid #e5e7eb',
+                                borderRadius: '8px',
+                                fontSize: '11px'
+                              }}
+                              formatter={(value) => [`$${Math.round(value).toLocaleString()}`, 'Daily Cost']}
+                            />
+                            <Line 
+                              type="monotone" 
+                              dataKey="cost" 
+                              stroke={divInfo.color}
+                              strokeWidth={2}
+                              dot={{ fill: divInfo.color, r: 3 }}
+                              activeDot={{ r: 5 }}
+                            />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      {/* Charts Row */}
+                      <div className="grid grid-cols-2 gap-6 mb-6">
+                        {/* Cost Distribution by Category */}
+                        <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                          <h3 className="text-sm font-bold text-blue-900 mb-3">Cost Distribution</h3>
+                          <ResponsiveContainer width="100%" height={180}>
+                            <PieChart>
+                              <Pie
+                                data={divData.costByCategory}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={40}
+                                outerRadius={70}
+                                paddingAngle={2}
+                                dataKey="value"
+                              >
+                                {divData.costByCategory.map((entry, index) => (
+                                  <Cell key={`cell-${index}`} fill={CHART_COLORS.blue[index]} />
+                                ))}
+                              </Pie>
+                              <Tooltip 
+                                formatter={(value) => `$${Math.round(value).toLocaleString()}`}
+                                contentStyle={{
+                                  backgroundColor: 'white',
+                                  border: '2px solid #e5e7eb',
+                                  borderRadius: '8px',
+                                  fontSize: '12px'
+                                }}
+                              />
+                            </PieChart>
+                          </ResponsiveContainer>
+                          <div className="space-y-1 mt-2">
+                            {divData.costByCategory.map((item, idx) => (
+                              <div key={idx} className="flex items-center justify-between text-xs">
+                                <div className="flex items-center gap-2">
+                                  <div 
+                                    className="w-2 h-2 rounded-sm" 
+                                    style={{ backgroundColor: CHART_COLORS.blue[idx] }}
+                                  ></div>
+                                  <span className="text-gray-700">{item.name}</span>
+                                </div>
+                                <span className="font-semibold text-blue-900">{item.percentage}%</span>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                        <div className="text-right ml-4">
-                          <div className="text-lg font-bold text-blue-600">${item.cost.toLocaleString()}</div>
-                          <div className="text-xs text-gray-500">monthly</div>
+
+                        {/* Environment Breakdown */}
+                        <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                          <div className="flex items-center justify-between mb-3">
+                            <h3 className="text-sm font-bold text-blue-900">Environment Breakdown</h3>
+                          </div>
+                          <ResponsiveContainer width="100%" height={180}>
+                            <PieChart>
+                              <Pie
+                                data={divData.environmentCosts}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={40}
+                                outerRadius={70}
+                                paddingAngle={2}
+                                dataKey="value"
+                              >
+                                <Cell fill="#1e40af" />
+                                <Cell fill="#60a5fa" />
+                                <Cell fill="#93c5fd" />
+                              </Pie>
+                              <Tooltip 
+                                formatter={(value) => `$${Math.round(value).toLocaleString()}`}
+                                contentStyle={{
+                                  backgroundColor: 'white',
+                                  border: '2px solid #e5e7eb',
+                                  borderRadius: '8px',
+                                  fontSize: '12px'
+                                }}
+                              />
+                            </PieChart>
+                          </ResponsiveContainer>
+                          <div className="space-y-1 mt-2">
+                            {divData.environmentCosts.map((item, idx) => (
+                              <div key={idx} className="flex items-center justify-between text-xs">
+                                <div className="flex items-center gap-2">
+                                  <div 
+                                    className="w-2 h-2 rounded-sm" 
+                                    style={{ backgroundColor: idx === 0 ? '#1e40af' : idx === 1 ? '#60a5fa' : '#93c5fd' }}
+                                  ></div>
+                                  <span className="text-gray-700">{item.name}</span>
+                                </div>
+                                <span className="font-semibold text-blue-900">{item.percentage}%</span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    ))}
-                    <div className="flex items-center justify-between p-4 bg-blue-50 rounded-lg border-2 border-blue-200 mt-4">
-                      <div>
-                        <div className="font-bold text-gray-900">Total</div>
-                        <div className="text-xs text-gray-600 mt-1">
-                          {drillDownModal.data.reduce((sum, item) => sum + item.useCases, 0)} use cases • 
-                          {' '}{drillDownModal.data.reduce((sum, item) => sum + item.users, 0)} users
+
+                      {/* AWS Accounts Table */}
+                      <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                        <h3 className="text-sm font-bold text-blue-900 mb-3">AWS Accounts</h3>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="border-b border-gray-300">
+                                <th className="text-left py-2 px-3 font-semibold text-gray-700">Account Name</th>
+                                <th className="text-left py-2 px-3 font-semibold text-gray-700">Environment</th>
+                                <th className="text-left py-2 px-3 font-semibold text-gray-700">Region</th>
+                                <th className="text-right py-2 px-3 font-semibold text-gray-700">Use Cases</th>
+                                <th className="text-right py-2 px-3 font-semibold text-gray-700">Users</th>
+                                <th className="text-right py-2 px-3 font-semibold text-gray-700">Cost</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {divData.accounts.map((account, idx) => (
+                                <tr key={account.id} className="border-b border-gray-200 hover:bg-white transition-colors">
+                                  <td className="py-2 px-3 font-medium text-blue-900">{account.name}</td>
+                                  <td className="py-2 px-3">
+                                    <span className={`px-2 py-1 rounded text-xs font-medium ${
+                                      account.environment === 'Production' 
+                                        ? 'bg-green-100 text-green-700' 
+                                        : account.environment === 'UAT'
+                                        ? 'bg-yellow-100 text-yellow-700'
+                                        : 'bg-blue-100 text-blue-700'
+                                    }`}>
+                                      {account.environment}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 text-gray-600">{account.region}</td>
+                                  <td className="py-2 px-3 text-right font-semibold text-blue-900">{account.useCases}</td>
+                                  <td className="py-2 px-3 text-right text-gray-700">{account.users}</td>
+                                  <td className="py-2 px-3 text-right font-bold text-blue-900">
+                                    ${account.cost.toLocaleString()}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
                         </div>
-                      </div>
-                      <div className="text-xl font-bold text-blue-700">
-                        ${drillDownModal.data.reduce((sum, item) => sum + item.cost, 0).toLocaleString()}
                       </div>
                     </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Footer */}
-              <div className="mt-6 pt-4 border-t border-gray-200">
-                <button
-                  onClick={closeDrillDownModal}
-                  className="w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white font-semibold rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg"
-                >
-                  Close
-                </button>
-              </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Environment Details Modal - Removed, now inline */}
       </div>
     </div>
   );
 }
 
 export default Dashboard;
+

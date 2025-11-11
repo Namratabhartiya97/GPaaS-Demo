@@ -69,7 +69,7 @@ def get_datasets() -> List[Dict[str, Any]]:
                         "Classification Agent",
                         "Summary Agent",
                     ],
-                },
+                }
             ],
         },
         {
@@ -104,7 +104,7 @@ def get_datasets() -> List[Dict[str, Any]]:
                         "Classification Agent",
                         "Summary Agent",
                     ],
-                },
+                }
             ],
         },
         {
@@ -140,18 +140,7 @@ def get_datasets() -> List[Dict[str, Any]]:
                         "Synthesis Agent",
                         "Citation Agent",
                     ],
-                },
-                {
-                    "id": "quarterly_trends",
-                    "title": "Quarterly Trends Analysis",
-                    "description": "Track quarterly performance metrics over time",
-                    "agents": [
-                        "Time‑Series Retrieval Agent",
-                        "Trend Analysis Agent",
-                        "Forecasting Agent",
-                        "Report Agent",
-                    ],
-                },
+                }
             ],
         },
         {
@@ -187,7 +176,7 @@ def get_datasets() -> List[Dict[str, Any]]:
                         "Synthesis Agent",
                         "Citation Agent",
                     ],
-                },
+                }
             ],
         },
         {
@@ -223,30 +212,7 @@ def get_datasets() -> List[Dict[str, Any]]:
                         "Synthesis Agent",
                         "Citation Agent",
                     ],
-                },
-            ],
-        },
-        {
-            "id": "research_data",
-            "title": "Research Data",
-            "category": "Academic Research",
-            "vector_db": "Pinecone",
-            "namespace": "research_data",
-            "dimension": 1536,
-            "vectors": 20,
-            "updated": _today_str(),
-            "workflows": [
-                {
-                    "id": "research_synthesis",
-                    "title": "Research Synthesis Workflow",
-                    "description": "Comprehensive synthesis of research papers on a topic",
-                    "agents": [
-                        "Search Agent",
-                        "Relevance Scoring Agent",
-                        "Synthesis Agent",
-                        "Citation Agent",
-                    ],
-                },
+                }
             ],
         },
     ]

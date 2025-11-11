@@ -54,10 +54,10 @@ function UseCases() {
         "What is Tesla's cash position and free cash flow in their latest 10-K filing?"
       ],
       'sec_filings_aapl': [
-        "How did Apple's iPhone revenue perform in fiscal year 2024?",
-        "What were Apple's Services segment growth trends in fiscal 2024?",
-        "What are Apple's total operating expenses breakdown in their latest 10-K filing?",
-        "What are Apple's supply chain risks mentioned in their latest 10-K?"
+        "How is Apple complying with the DMA through changes to iOS iPadOS and the App Store?",
+        "What are the risks of Apple's manufacturing being performed by outsourcing partners located primarily in Asia?",
+        "How does Apple's manufacturing performed by outsourcing partners in China mainland and India impact the business?",
+        "Where are Apple's outsourcing partners located and how does this affect manufacturing?"
       ],
       'sec_filings_msft': [
         "How did Microsoft's Intelligent Cloud segment perform in fiscal year 2024?",
@@ -92,10 +92,10 @@ function UseCases() {
         "How do macroeconomic conditions and interest rates impact Tesla's vehicle demand in 2024?"
       ],
       'sec_filings_aapl': [
-        "What supply chain risks does Apple face from China operations?",
-        "How is Apple mitigating semiconductor shortage risks?",
-        "What regulatory risks does Apple identify in the EU and US markets?",
-        "How do foreign exchange rate fluctuations impact Apple's 2024 results?"
+        "What are the principal competitive factors important to Apple including price and product and service features?",
+        "What principal competitive factors does Apple face including product features and security features?",
+        "What changes has Apple made to the App Store and iOS regarding alternative purchasing mechanisms in the EU?",
+        "How does a strengthening U.S. dollar negatively affect Apple's net sales and gross margins?"
       ],
       'sec_filings_msft': [
         "What cybersecurity risks does Microsoft identify for cloud services?",
@@ -109,27 +109,7 @@ function UseCases() {
         "What operational risks are identified in recent SEC filings?",
         "How do macroeconomic factors affect business performance in 2024?"
       ]
-    },
-    'quarterly_trends': {
-      'sec_filings_aapl': [
-        "What are Apple's revenue trends across different product categories in 2024?",
-        "How has Apple's Services segment revenue grown over recent quarters?",
-        "What are Apple's gross margin trends across different business segments?",
-        "What seasonal patterns does Apple show in product sales throughout the year?"
-      ],
-      'default': [
-        "What are the revenue trends across recent fiscal quarters?",
-        "What seasonal patterns emerge in quarterly financial performance?",
-        "How do operating margins compare across recent reporting periods?",
-        "What business segments show the strongest growth momentum in 2024?"
-      ]
-    },
-    'research_synthesis': [
-      "What are the latest 2024 research findings on AI automation in white-collar work?",
-      "How do recent studies compare remote work productivity metrics post-2023?",
-      "What emerging trends in machine learning research appeared in 2024 publications?",
-      "What research gaps exist in current AI safety and alignment studies?"
-    ]
+    }
   };
 
   // Available workflows based on dataset type
@@ -161,25 +141,22 @@ function UseCases() {
           color: 'purple'
         }
       ];
-    } else if (isResearchData) {
-      return [
-        {
-          id: 'research_synthesis',
-          title: 'Research Synthesis',
-          description: 'Synthesize academic research papers and extract key insights',
-          agents: ['Paper Retriever', 'Content Analyzer', 'Trend Synthesizer', 'Insight Generator'],
-          color: 'green'
-        }
-      ];
     } else {
-      // Default workflows for unknown data types
+      // Default workflows for other data types
       return [
         {
           id: 'financial_analysis',
           title: 'Financial Analysis',
-          description: 'Analyze financial documents and performance metrics',
-          agents: ['Data Retriever', 'Financial Analyzer', 'Trend Detector', 'Report Generator'],
+          description: 'Analyze documents and extract insights',
+          agents: ['Data Retriever', 'Content Analyzer', 'Insight Generator'],
           color: 'blue'
+        },
+        {
+          id: 'risk_assessment',
+          title: 'Risk Assessment',
+          description: 'Identify risks and assess impact',
+          agents: ['Risk Detector', 'Risk Analyzer', 'Risk Reporter'],
+          color: 'purple'
         }
       ];
     }
@@ -274,7 +251,8 @@ function UseCases() {
       const queryResult = {
         answer: data.answer || 'Analysis completed successfully',
         sources: data.sources || [],
-        agents: data.agents || []
+        agents: data.agents || [],
+        metrics: data.metrics || null  // Capture metrics from API response
       };
       setResult(queryResult);
       
@@ -718,26 +696,120 @@ function UseCases() {
                   {/* Retrieval Context - Side Panel */}
                   <div className="bg-white rounded-lg border-2 border-blue-100 shadow-sm">
                     <div className="px-6 py-4 bg-gray-50 border-b border-gray-200">
-                      <div className="flex items-center">
-                        <svg className="w-5 h-5 text-blue-900 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <h4 className="text-lg font-semibold text-blue-900">Retrieval Context</h4>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center">
+                          <svg className="w-5 h-5 text-blue-900 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                          <h4 className="text-lg font-semibold text-blue-900">Retrieval Context</h4>
+                        </div>
+                        {result.metrics && (
+                          <div className="text-sm font-semibold text-blue-600">
+                            Avg Score: {(result.metrics.avg_relevance_score * 100).toFixed(1)}%
+                          </div>
+                        )}
                       </div>
                     </div>
                     
                     <div className="p-6 space-y-4">
-                      {result.sources && result.sources.slice(0, 3).map((src, idx) => (
-                        <div key={idx} className="border-b border-gray-100 pb-4 last:border-b-0 last:pb-0">
+                      {/* Evaluation Metrics */}
+                      {result.metrics && (
+                        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-4 mb-4 border border-blue-200">
+                          <div className="text-xs font-bold text-blue-900 mb-3 flex items-center">
+                            <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            </svg>
+                            Retrieval Quality Assessment
+                          </div>
+                          <div className="grid grid-cols-3 gap-3 text-xs">
+                            {/* Primary Metrics */}
+                            <div className="bg-white rounded p-2 border border-blue-100">
+                              <div className="text-gray-500 text-[10px] font-medium mb-1">Avg Relevance</div>
+                              <div className={`text-lg font-bold ${
+                                result.metrics.avg_relevance_score >= 0.70 ? 'text-green-700' :
+                                result.metrics.avg_relevance_score >= 0.60 ? 'text-yellow-600' :
+                                'text-red-600'
+                              }`}>
+                                {(result.metrics.avg_relevance_score * 100).toFixed(1)}%
+                              </div>
+                              <div className="text-[10px] text-gray-500 mt-1">Target: ≥70%</div>
+                            </div>
+                            
+                            <div className="bg-white rounded p-2 border border-blue-100">
+                              <div className="text-gray-500 text-[10px] font-medium mb-1">Precision@{result.metrics.total_retrieved}</div>
+                              <div className={`text-lg font-bold ${
+                                result.metrics.precision_at_k >= 0.80 ? 'text-green-700' :
+                                result.metrics.precision_at_k >= 0.60 ? 'text-yellow-600' :
+                                'text-red-600'
+                              }`}>
+                                {(result.metrics.precision_at_k * 100).toFixed(0)}%
+                              </div>
+                              <div className="text-[10px] text-gray-500 mt-1">Relevant results</div>
+                            </div>
+                            
+                            <div className="bg-white rounded p-2 border border-blue-100">
+                              <div className="text-gray-500 text-[10px] font-medium mb-1">Context Coverage</div>
+                              <div className={`text-lg font-bold ${
+                                result.metrics.context_coverage >= 0.875 ? 'text-green-700' :
+                                result.metrics.context_coverage >= 0.75 ? 'text-yellow-600' :
+                                'text-red-600'
+                              }`}>
+                                {(result.metrics.context_coverage * 100).toFixed(0)}%
+                              </div>
+                              <div className="text-[10px] text-gray-500 mt-1">Query covered</div>
+                            </div>
+                          </div>
+                          
+                          {/* Score Distribution */}
+                          <div className="mt-3 pt-3 border-t border-blue-200">
+                            <div className="text-[10px] text-gray-600 font-medium mb-2">Quality Distribution</div>
+                            <div className="flex items-center space-x-2 text-[10px]">
+                              <div className="flex items-center">
+                                <div className="w-2 h-2 rounded-full bg-green-500 mr-1"></div>
+                                <span className="text-gray-700">
+                                  {result.metrics.score_distribution?.excellent?.count || 0} Excellent
+                                </span>
+                              </div>
+                              <div className="flex items-center">
+                                <div className="w-2 h-2 rounded-full bg-blue-500 mr-1"></div>
+                                <span className="text-gray-700">
+                                  {result.metrics.score_distribution?.good?.count || 0} Good
+                                </span>
+                              </div>
+                              <div className="flex items-center">
+                                <div className="w-2 h-2 rounded-full bg-yellow-500 mr-1"></div>
+                                <span className="text-gray-700">
+                                  {result.metrics.score_distribution?.fair?.count || 0} Fair
+                                </span>
+                              </div>
+                              <div className="flex items-center">
+                                <div className="w-2 h-2 rounded-full bg-gray-400 mr-1"></div>
+                                <span className="text-gray-700">
+                                  {result.metrics.score_distribution?.poor?.count || 0} Poor
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      
+                      {/* Top 5 Documents */}
+                      <div className="text-xs font-semibold text-gray-700 mb-2">Top {Math.min(5, result.sources?.length || 0)} Retrieved Documents</div>
+                      {result.sources && result.sources.slice(0, 5).map((src, idx) => (
+                        <div key={idx} className="border-b border-gray-100 pb-3 last:border-b-0 last:pb-0">
                           <div className="flex items-start justify-between mb-1">
                             <div className="font-semibold text-sm text-blue-900">
                               {src.document_id || `Document ${idx + 1}`}
                             </div>
-                            <div className="text-xs text-gray-500">
-                              {src.score ? (src.score).toFixed(2) : 'N/A'}
+                            <div className={`text-xs font-bold px-2 py-0.5 rounded ${
+                              src.score >= 0.80 ? 'bg-green-100 text-green-800' :
+                              src.score >= 0.60 ? 'bg-yellow-100 text-yellow-800' :
+                              'bg-gray-100 text-gray-600'
+                            }`}>
+                              {src.score ? (src.score * 100).toFixed(1) : 'N/A'}%
                             </div>
                           </div>
-                          <div className="text-xs text-gray-600 line-clamp-3">
+                          <div className="text-xs text-gray-600 line-clamp-2">
                             "{src.snippet}"
                           </div>
                         </div>

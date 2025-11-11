@@ -23,11 +23,12 @@ function Governance() {
   ];
 
   const departmentAccessData = [
-    { department: 'Finance', totalUsers: 45, dataOwners: 3, admins: 1, datasets: ['AAPL', 'JPM', 'MSFT'] },
-    { department: 'Risk Management', totalUsers: 32, dataOwners: 2, admins: 1, datasets: ['JPM', 'GOOG'] },
-    { department: 'Investment Banking', totalUsers: 58, dataOwners: 4, admins: 0, datasets: ['ALL'] },
-    { department: 'Compliance', totalUsers: 28, dataOwners: 1, admins: 2, datasets: ['ALL'] },
-    { department: 'Corporate Strategy', totalUsers: 22, dataOwners: 2, admins: 0, datasets: ['MSFT', 'GOOG', 'AAPL'] },
+    { department: 'Sales & Trading', totalUsers: 48, dataOwners: 3, admins: 1, datasets: ['AAPL', 'MSFT'] },
+    { department: 'Research', totalUsers: 28, dataOwners: 2, admins: 1, datasets: ['ALL'] },
+    { department: 'Risk Management', totalUsers: 35, dataOwners: 2, admins: 1, datasets: ['ALL'] },
+    { department: 'Compliance', totalUsers: 22, dataOwners: 2, admins: 2, datasets: ['ALL'] },
+    { department: 'Operations', totalUsers: 42, dataOwners: 2, admins: 1, datasets: ['GOOG', 'NVDA', 'TSLA'] },
+    { department: 'Asset & Wealth Management', totalUsers: 32, dataOwners: 2, admins: 1, datasets: ['MSFT', 'GOOG', 'AAPL'] },
   ];
 
   const getAccessIcon = (access) => {
@@ -278,7 +279,7 @@ function Governance() {
           <p className="text-sm text-gray-600 mb-6">Role distribution by department showing privileged and business users</p>
           
           {/* Chart */}
-          <div style={{ height: '400px' }}>
+          <div style={{ height: '450px' }}>
             <ResponsiveBar
               data={departmentAccessData.map(dept => ({
                 department: dept.department,
@@ -288,7 +289,7 @@ function Governance() {
               }))}
               keys={['Business Users', 'Data Owners', 'Admins']}
               indexBy="department"
-              margin={{ top: 20, right: 130, bottom: 50, left: 60 }}
+              margin={{ top: 20, right: 130, bottom: 120, left: 60 }}
               padding={0.3}
               valueScale={{ type: 'linear' }}
               indexScale={{ type: 'band', round: true }}
@@ -303,10 +304,33 @@ function Governance() {
               axisBottom={{
                 tickSize: 5,
                 tickPadding: 5,
-                tickRotation: -15,
+                tickRotation: -45,
                 legend: 'Department',
                 legendPosition: 'middle',
-                legendOffset: 42
+                legendOffset: 95,
+                renderTick: (tick) => {
+                  const maxLength = 25;
+                  const text = tick.value.length > maxLength 
+                    ? tick.value.substring(0, maxLength) + '...' 
+                    : tick.value;
+                  return (
+                    <g transform={`translate(${tick.x},${tick.y})`}>
+                      <text
+                        x={0}
+                        y={0}
+                        dy={16}
+                        textAnchor="end"
+                        transform="rotate(-45)"
+                        style={{
+                          fontSize: '11px',
+                          fill: '#6b7280'
+                        }}
+                      >
+                        {text}
+                      </text>
+                    </g>
+                  );
+                }
               }}
               axisLeft={{
                 tickSize: 5,
@@ -353,46 +377,6 @@ function Governance() {
                 </div>
               )}
             />
-          </div>
-
-          {/* Dataset Permissions Summary */}
-          <div className="mt-8">
-            <h3 className="text-lg font-semibold text-blue-900 mb-4">Dataset Access by Department</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {departmentAccessData.map((dept, idx) => (
-                <div key={idx} className="bg-gray-50 rounded-lg p-4 border-2 border-blue-100">
-                  <div className="flex items-start justify-between mb-2">
-                    <h4 className="font-semibold text-gray-900">{dept.department}</h4>
-                    <span className="text-xs font-medium text-gray-500">{dept.totalUsers} users</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 mb-3">
-                    {dept.datasets.map((dataset, dIdx) => (
-                      <span key={dIdx} className="inline-flex items-center px-2 py-0.5 bg-blue-100 text-blue-900 rounded text-xs font-medium">
-                        {dataset}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-3 text-xs text-gray-600">
-                    {dept.dataOwners > 0 && (
-                      <span className="flex items-center gap-1">
-                        <svg className="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd" />
-                        </svg>
-                        {dept.dataOwners} Owner{dept.dataOwners > 1 ? 's' : ''}
-                      </span>
-                    )}
-                    {dept.admins > 0 && (
-                      <span className="flex items-center gap-1">
-                        <svg className="w-4 h-4 text-blue-900" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M18 8a6 6 0 01-7.743 5.743L10 14l-1 1-1 1H6v2H2v-4l4.257-4.257A6 6 0 1118 8zm-6-4a1 1 0 100 2 2 2 0 012 2 1 1 0 102 0 4 4 0 00-4-4z" clipRule="evenodd" />
-                        </svg>
-                        {dept.admins} Admin{dept.admins > 1 ? 's' : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
         </div>
         </div>

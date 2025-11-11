@@ -10,7 +10,7 @@ export const useUser = () => {
   return context;
 };
 
-// Mock users database - Four roles with different permissions
+// Mock users database - Division-specific users with proper access control
 const MOCK_USERS = {
   admin: {
     id: 'usr-001',
@@ -20,37 +20,117 @@ const MOCK_USERS = {
     role: 'admin',
     department: 'Platform Engineering',
     avatar: 'PA',
-    password: 'gpaas' // In real implementation, this would be hashed
+    account: 'all',
+    division: 'all',
+    password: 'gpaas'
   },
-  dataowner: {
+  dataowner_trading: {
     id: 'usr-002',
-    username: 'dataowner',
-    name: 'Data Owner',
-    email: 'dataowner@gpaas.com',
+    username: 'dataowner_trading',
+    name: 'Data Owner - Sales & Trading',
+    email: 'dataowner.trading@gpaas.com',
     role: 'data_owner',
-    department: 'Investment Banking',
-    avatar: 'DO',
-    password: 'gpaas' // In real implementation, this would be hashed
+    department: 'Sales & Trading',
+    avatar: 'DT',
+    account: 'sales_trading',
+    division: 'Sales & Trading',
+    password: 'gpaas'
   },
-  businessuser: {
+  dataowner_research: {
     id: 'usr-003',
-    username: 'businessuser',
-    name: 'Business User',
-    email: 'businessuser@gpaas.com',
+    username: 'dataowner_research',
+    name: 'Data Owner - Research',
+    email: 'dataowner.research@gpaas.com',
+    role: 'data_owner',
+    department: 'Research',
+    avatar: 'DR',
+    account: 'research',
+    division: 'Research',
+    password: 'gpaas'
+  },
+  businessuser_trading: {
+    id: 'usr-004',
+    username: 'businessuser_trading',
+    name: 'Business User - Sales & Trading',
+    email: 'businessuser.trading@gpaas.com',
+    role: 'business_user',
+    department: 'Sales & Trading',
+    avatar: 'BT',
+    account: 'sales_trading',
+    division: 'Sales & Trading',
+    password: 'gpaas'
+  },
+  businessuser_research: {
+    id: 'usr-005',
+    username: 'businessuser_research',
+    name: 'Business User - Research',
+    email: 'businessuser.research@gpaas.com',
+    role: 'business_user',
+    department: 'Research',
+    avatar: 'BR',
+    account: 'research',
+    division: 'Research',
+    password: 'gpaas'
+  },
+  businessuser_risk: {
+    id: 'usr-006',
+    username: 'businessuser_risk',
+    name: 'Business User - Risk Management',
+    email: 'businessuser.risk@gpaas.com',
     role: 'business_user',
     department: 'Risk Management',
-    avatar: 'BU',
-    password: 'gpaas' // In real implementation, this would be hashed
+    avatar: 'BK',
+    account: 'risk_management',
+    division: 'Risk Management',
+    password: 'gpaas'
+  },
+  businessuser_compliance: {
+    id: 'usr-007',
+    username: 'businessuser_compliance',
+    name: 'Business User - Compliance',
+    email: 'businessuser.compliance@gpaas.com',
+    role: 'business_user',
+    department: 'Compliance',
+    avatar: 'BC',
+    account: 'compliance',
+    division: 'Compliance',
+    password: 'gpaas'
+  },
+  businessuser_operations: {
+    id: 'usr-008',
+    username: 'businessuser_operations',
+    name: 'Business User - Operations',
+    email: 'businessuser.operations@gpaas.com',
+    role: 'business_user',
+    department: 'Operations',
+    avatar: 'BO',
+    account: 'operations',
+    division: 'Operations',
+    password: 'gpaas'
+  },
+  businessuser_wealth: {
+    id: 'usr-009',
+    username: 'businessuser_wealth',
+    name: 'Business User - Asset & Wealth',
+    email: 'businessuser.wealth@gpaas.com',
+    role: 'business_user',
+    department: 'Asset & Wealth Management',
+    avatar: 'BW',
+    account: 'wealth_management',
+    division: 'Asset & Wealth Management',
+    password: 'gpaas'
   },
   auditor: {
-    id: 'usr-004',
+    id: 'usr-010',
     username: 'auditor',
-    name: 'Auditor',
+    name: 'Compliance Auditor',
     email: 'auditor@gpaas.com',
     role: 'auditor',
     department: 'Compliance',
     avatar: 'AU',
-    password: 'gpaas' // In real implementation, this would be hashed
+    account: 'all',
+    division: 'all',
+    password: 'gpaas'
   }
 };
 
@@ -91,8 +171,7 @@ export const UserProvider = ({ children }) => {
         'export_results',
         'configure_platform',
         'view_governance',
-        'use_tools_summarization',
-        'use_tools_sql'
+        'use_tools_summarization'
       ],
       data_owner: [
         'ingest_data',
@@ -100,16 +179,14 @@ export const UserProvider = ({ children }) => {
         'view_datasets',
         'run_ai_workflows',
         'export_results',
-        'use_tools_summarization',
-        'use_tools_sql'
+        'use_tools_summarization'
       ],
       business_user: [
         'query_platform',
         'view_datasets',
         'run_ai_workflows',
         'export_results',
-        'use_tools_summarization',
-        'use_tools_sql'
+        'use_tools_summarization'
       ],
       auditor: [
         'query_platform',

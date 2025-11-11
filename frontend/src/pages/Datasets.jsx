@@ -94,8 +94,8 @@ function Datasets() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4V7M4 7c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4M4 7c0-2.21 3.79-4 8.5-4s8.5 1.79 8.5 4" />
                 </svg>
               </div>
-              <h3 className="text-lg font-bold text-blue-900 mb-2">Active Namespaces</h3>
-              <div className="text-3xl font-bold text-blue-900 mb-1">{datasets?.length || 0}</div>
+              <h3 className="text-base font-bold text-blue-900 mb-2">Active Namespaces</h3>
+              <div className="text-2xl font-bold text-blue-900 mb-1">{datasets?.length || 0}</div>
               <p className="text-gray-600 text-sm">Vector collections</p>
             </div>
             
@@ -105,8 +105,8 @@ function Datasets() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                 </svg>
               </div>
-              <h3 className="text-lg font-bold text-blue-900 mb-2">Total Vectors</h3>
-              <div className="text-3xl font-bold text-blue-900 mb-1">
+              <h3 className="text-base font-bold text-blue-900 mb-2">Total Vectors</h3>
+              <div className="text-2xl font-bold text-blue-900 mb-1">
                 {datasets?.reduce((sum, ds) => sum + (ds.vectors || 0), 0).toLocaleString()}
               </div>
               <p className="text-gray-600 text-sm">Embedded documents</p>
@@ -118,8 +118,8 @@ function Datasets() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                 </svg>
               </div>
-              <h3 className="text-lg font-bold text-blue-900 mb-2">Data Sources</h3>
-              <div className="text-3xl font-bold text-blue-900 mb-1">
+              <h3 className="text-base font-bold text-blue-900 mb-2">Data Sources</h3>
+              <div className="text-2xl font-bold text-blue-900 mb-1">
                 {datasets?.filter(ds => ds.category?.toLowerCase().includes('financial reports')).length || 0}
               </div>
               <p className="text-gray-600 text-sm">SEC Filing Companies</p>
@@ -130,7 +130,7 @@ function Datasets() {
           {datasets && datasets.length > 0 ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-blue-900">Vector Collections</h2>
+                <h2 className="text-lg font-bold text-blue-900">Vector Collections</h2>
                 <span className="text-sm text-gray-600">{datasets.length} namespace{datasets.length !== 1 ? 's' : ''}</span>
               </div>
               
@@ -149,7 +149,7 @@ function Datasets() {
                             </svg>
                           </div>
                           <div>
-                            <h4 className="text-lg font-bold text-blue-900 leading-tight">
+                            <h4 className="text-base font-bold text-blue-900 leading-tight">
                               {ds.company_name || (() => {
                                 const title = ds.title || 'Unknown Dataset';
                                 // If title contains " - ", extract company name after it
@@ -180,7 +180,7 @@ function Datasets() {
                             </svg>
                             <div className="text-xs text-blue-900 font-semibold uppercase">Vectors</div>
                           </div>
-                          <div className="text-xl font-bold text-blue-900">{ds.vectors?.toLocaleString() || '0'}</div>
+                          <div className="text-lg font-bold text-blue-900">{ds.vectors?.toLocaleString() || '0'}</div>
                         </div>
                         <div className="text-center p-3 bg-white/80 rounded-lg border border-blue-100 group-hover:border-blue-300 transition-colors duration-300">
                           <div className="flex items-center justify-center mb-1">
@@ -189,7 +189,7 @@ function Datasets() {
                             </svg>
                             <div className="text-xs text-blue-900 font-semibold uppercase">Dims</div>
                           </div>
-                          <div className="text-xl font-bold text-blue-900">{ds.dimension || 1536}</div>
+                          <div className="text-lg font-bold text-blue-900">{ds.dimension || 1536}</div>
                         </div>
                       </div>
 
@@ -260,7 +260,7 @@ function Datasets() {
                     </svg>
                   </div>
                   <div>
-                    <h3 className="text-2xl font-bold text-gray-800">
+                    <h3 className="text-lg font-bold text-gray-800">
                       {datasets.find(d => d.id === selectedDataset)?.title || 'Dataset Documents'}
                     </h3>
                     <p className="text-gray-600">

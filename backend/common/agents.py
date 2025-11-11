@@ -35,12 +35,14 @@ class DataRetrievalAgent(BaseAgent):
         self.index_name = index_name
     
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
-        """Query Pinecone and retrieve relevant document chunks."""
+        """Query Pinecone and retrieve relevant document chunks with enhancement."""
         from backend.common.embeddings import embed_texts
+        from backend.common.retrieval_enhancement import enhance_retrieval_results
         
         question = context.get("question")
         namespace = context.get("namespace")
         top_k = context.get("top_k", 5)
+        workflow_id = context.get("workflow_id", "")
         
         if not question or not namespace:
             context["error"] = "Missing question or namespace"
@@ -53,21 +55,38 @@ class DataRetrievalAgent(BaseAgent):
                 context["error"] = "Failed to generate embeddings"
                 return context
             
-            # Query Pinecone
+            # Build metadata filter based on workflow type
+            metadata_filter = None
+            if workflow_id == "mda_analysis":
+                # MD&A is in 10-K annual reports
+                metadata_filter = {"form_type": {"$eq": "10-K"}}
+                print(f"[DataRetrievalAgent] Filtering for 10-K documents (MD&A workflow)")
+            
+            # Query Pinecone with higher top_k for enhancement filtering
             index = self.pc.Index(self.index_name)
-            results = index.query(
-                vector=embeddings[0],
-                top_k=top_k,
-                namespace=namespace,
-                include_metadata=True
-            )
+            query_params = {
+                "vector": embeddings[0],
+                "top_k": top_k * 3,  # Retrieve 3x for filtering and re-ranking (more for filtered queries)
+                "namespace": namespace,
+                "include_metadata": True
+            }
+            
+            # Add metadata filter if applicable
+            if metadata_filter:
+                query_params["filter"] = metadata_filter
+                print(f"[DataRetrievalAgent] Using metadata filter: {metadata_filter}")
+            
+            results = index.query(**query_params)
+            
+            print(f"[DataRetrievalAgent] Raw Pinecone results: {len(results.matches)} matches")
             
             # Extract detailed contexts
             detailed_contexts = []
             for match in results.matches:
-                text_content = match.metadata.get('text', 
-                              match.metadata.get('content', 
-                              match.metadata.get('chunk_text', '')))
+                # Priority: chunk_text (ingestion default) → text → content → fallback
+                text_content = match.metadata.get('chunk_text',
+                              match.metadata.get('text', 
+                              match.metadata.get('content', '')))
                 
                 doc_parts = match.id.split('_')
                 chunk_id = doc_parts[-1] if len(doc_parts) > 1 else match.id
@@ -82,13 +101,28 @@ class DataRetrievalAgent(BaseAgent):
                     "metadata": match.metadata or {}
                 })
             
-            context["retrieval_results"] = detailed_contexts
-            context["retrieval_count"] = len(detailed_contexts)
+            # Apply retrieval enhancement for better quality
+            enhanced = enhance_retrieval_results(question, detailed_contexts, top_k)
+            final_results = enhanced['results']
+            
+            context["retrieval_results"] = final_results
+            context["retrieval_count"] = len(final_results)
+            context["enhancement_stats"] = {
+                'original_avg_score': enhanced.get('original_avg_score', 0),
+                'enhanced_avg_score': enhanced.get('enhanced_avg_score', 0),
+                'improvement_pct': enhanced.get('improvement_pct', 0),
+                'filters_applied': enhanced.get('filters_applied', [])
+            }
             self.status = "completed"
+            
+            print(f"[DataRetrievalAgent] Retrieved {len(final_results)} documents after enhancement")
+            print(f"[DataRetrievalAgent] Improvement: +{enhanced.get('improvement_pct', 0):.1f}%")
             
         except Exception as e:
             context["error"] = f"Retrieval error: {str(e)}"
             self.status = "failed"
+            import traceback
+            traceback.print_exc()
         
         return context
 
@@ -158,7 +192,10 @@ class AnalysisAgent(BaseAgent):
     
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         """Analyze retrieved data and prepare for synthesis."""
+        from backend.common.metrics import calculate_retrieval_metrics
+        
         retrieval_results = context.get("retrieval_results", [])
+        question = context.get("question", "")
         
         if not retrieval_results:
             context["error"] = "No data to analyze"
@@ -176,9 +213,31 @@ class AnalysisAgent(BaseAgent):
             "low_confidence_docs": sum(1 for s in scores if s < 0.6)
         }
         
+        # Calculate evaluation metrics for retrieval quality
+        top_k = min(5, len(retrieval_results))
+        retrieval_metrics = calculate_retrieval_metrics(
+            query=question,
+            retrieved_chunks=retrieval_results,
+            k=top_k
+        )
+        
+        # Add evaluation metrics to analysis
+        analysis["evaluation_metrics"] = {
+            "precision_at_k": round(retrieval_metrics.get("precision_at_k", 0.0), 3),
+            "recall_at_k": round(retrieval_metrics.get("recall_at_k", 0.0), 3),
+            "mrr": round(retrieval_metrics.get("mrr", 0.0), 3),
+            "ndcg_at_k": round(retrieval_metrics.get("ndcg_at_k", 0.0), 3),
+            "diversity_score": round(retrieval_metrics.get("diversity_score", 0.0), 3),
+            "num_relevant": retrieval_metrics.get("num_relevant", 0)
+        }
+        
         # Check if we need more documents
         if analysis["avg_relevance_score"] < 0.5:
             context["warning"] = "Low average relevance score - consider broader search"
+        
+        # Check diversity
+        if retrieval_metrics.get("diversity_score", 0) < 0.3:
+            context["warning"] = context.get("warning", "") + " Low diversity - results may be redundant."
         
         # Identify unique documents
         unique_docs = set(ctx.get("document_id") for ctx in retrieval_results)
@@ -291,6 +350,13 @@ class WorkflowOrchestrator:
                 CitationAgent()
             ]
         elif workflow_type == "risk_assessment":
+            return [
+                DataRetrievalAgent(self.pc, self.index_name),
+                AnalysisAgent(),
+                SynthesisAgent(),
+                CitationAgent()
+            ]
+        elif workflow_type == "mda_analysis":
             return [
                 DataRetrievalAgent(self.pc, self.index_name),
                 AnalysisAgent(),

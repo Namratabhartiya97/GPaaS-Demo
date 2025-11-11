@@ -30,7 +30,7 @@ function App() {
   return (
     <div className="flex min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 overflow-x-hidden">
       <Sidebar />
-      <div className="flex-1 ml-64 overflow-x-hidden">
+      <div className="flex-1 overflow-x-hidden transition-all duration-300" style={{ marginLeft: 'var(--sidebar-width, 16rem)' }}>
         {/* Main Content */}
         <main className="overflow-x-hidden">
           <Routes>

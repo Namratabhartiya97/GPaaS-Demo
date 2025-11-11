@@ -19,11 +19,15 @@ export default defineConfig({
         target: 'http://localhost:8005',
         changeOrigin: true,
       },
-      '/generate_sql': {
+      '/platform_assistant': {
         target: 'http://localhost:8005',
         changeOrigin: true,
       },
       '/infrastructure': {
+        target: 'http://localhost:8005',
+        changeOrigin: true,
+      },
+      '/delete_namespace': {
         target: 'http://localhost:8005',
         changeOrigin: true,
       },

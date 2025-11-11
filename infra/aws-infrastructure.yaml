@@ -290,7 +290,7 @@ Resources:
             - '/datasets*'
             - '/workflows*'
             - '/summarize*'
-            - '/generate_sql*'
+            - '/platform_assistant*'
             - '/infrastructure*'
       ListenerArn: !Ref ALBListener
       Priority: 100

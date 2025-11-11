@@ -15,9 +15,9 @@ function Tools() {
   const [summary, setSummary] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [sourceDocs, setSourceDocs] = useState([]); // Store source documents from analysis
-  const [sqlQuery, setSqlQuery] = useState('');
-  const [sqlResult, setSqlResult] = useState('');
-  const [sqlLoading, setSqlLoading] = useState(false);
+  const [assistantQuery, setAssistantQuery] = useState('');
+  const [assistantResult, setAssistantResult] = useState('');
+  const [assistantLoading, setAssistantLoading] = useState(false);
   
   // Data ingestion states - SEC filings only
   const [ingestTicker, setIngestTicker] = useState('');
@@ -27,6 +27,13 @@ function Tools() {
   const [ingestResult, setIngestResult] = useState('');
   const [ingestLoading, setIngestLoading] = useState(false);
 
+  // Data deletion states
+  const [deleteNamespace, setDeleteNamespace] = useState('');
+  const [deleteIndex, setDeleteIndex] = useState('gpaas-demo-index');
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deleteResult, setDeleteResult] = useState('');
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
   // Handle navigation from UseCases with pre-filled data
   useEffect(() => {
     if (location.state) {
@@ -34,7 +41,7 @@ function Tools() {
       if (tool) setSelectedTool(tool);
       if (navDocId) setDocId(navDocId);
       if (datasetId) setSelectedDataset(datasetId);
-      if (navQuery) setSqlQuery(navQuery);
+      if (navQuery) setAssistantQuery(navQuery);
       if (allSources) setSourceDocs(allSources); // Store all source documents
     }
   }, [location.state]);
@@ -84,19 +91,19 @@ function Tools() {
     }
   };
 
-  const handleGenerateSQL = async () => {
-    if (!sqlQuery.trim()) return;
-    setSqlResult('');
-    setSqlLoading(true);
+  const handlePlatformAssistant = async () => {
+    if (!assistantQuery.trim()) return;
+    setAssistantResult('');
+    setAssistantLoading(true);
     try {
-      const res = await axios.post('/generate_sql', {
-        query: sqlQuery,
+      const res = await axios.post('/platform_assistant', {
+        question: assistantQuery,
       });
-      setSqlResult(res.data.sql);
+      setAssistantResult(res.data.answer);
     } catch (e) {
-      setSqlResult('Failed to generate SQL: ' + (e.response?.data?.detail || e.message));
+      setAssistantResult('Failed to get answer: ' + (e.response?.data?.detail || e.message));
     } finally {
-      setSqlLoading(false);
+      setAssistantLoading(false);
     }
   };
 
@@ -141,12 +148,12 @@ function Tools() {
         {/* Page Header */}
         <PageHeader 
           title="Platform Tools"
-          description="Advanced tools for data ingestion, document analysis, and SQL generation"
+          description="Advanced tools for data ingestion, document analysis, and platform assistance"
         />
         
         <div className="px-4 sm:px-6 lg:px-8 pb-6 space-y-8">
           {/* Tool cards overview */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
             <div 
               onClick={() => setSelectedTool('ingestion')}
               className={`group cursor-pointer bg-white shadow-md hover:shadow-lg rounded-xl p-6 border transition-all duration-200 ${
@@ -180,6 +187,38 @@ function Tools() {
             </div>
 
             <div 
+              onClick={() => setSelectedTool('deletion')}
+              className={`group cursor-pointer bg-white shadow-md hover:shadow-lg rounded-xl p-6 border transition-all duration-200 ${
+                selectedTool === 'deletion' 
+                  ? 'border-red-600 ring-2 ring-red-200' 
+                  : 'border-gray-200 hover:border-red-500'
+              } ${!hasPermission('ingest_data') ? 'opacity-75' : ''}`}
+            >
+              <div className="relative">
+                <div className="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center mb-4">
+                  <svg className="w-6 h-6 text-red-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </div>
+                {!hasPermission('ingest_data') && (
+                  <div className="absolute -top-2 -right-2 w-8 h-8 bg-red-100 rounded-full flex items-center justify-center border border-red-300">
+                    <svg className="w-4 h-4 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                  </div>
+                )}
+              </div>
+              <h2 className="text-xl font-semibold text-gray-900 mb-2">
+                Data Deletion
+                {!hasPermission('ingest_data') && (
+                  <span className="ml-2 text-xs rounded-full font-medium"></span>
+                )}
+              </h2>
+              <p className="text-gray-600 text-sm mb-4">Delete Pinecone namespaces to remove data from the vector database.</p>
+              <div className="text-red-700 font-medium text-sm">{selectedTool === 'deletion' ? '✓ Selected' : 'Select Tool'}</div>
+            </div>
+
+            <div 
               onClick={() => setSelectedTool('summarization')}
               className={`group cursor-pointer bg-white shadow-md hover:shadow-lg rounded-xl p-6 border transition-all duration-200 ${
                 selectedTool === 'summarization' 
@@ -198,21 +237,21 @@ function Tools() {
             </div>
 
             <div 
-              onClick={() => setSelectedTool('sql')}
+              onClick={() => setSelectedTool('assistant')}
               className={`group cursor-pointer bg-white shadow-md hover:shadow-lg rounded-xl p-6 border transition-all duration-200 ${
-                selectedTool === 'sql' 
+                selectedTool === 'assistant' 
                   ? 'border-blue-600 ring-2 ring-blue-200' 
                   : 'border-gray-200 hover:border-blue-400'
               }`}
             >
               <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mb-4">
                 <svg className="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4V7M4 7c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4M4 7c0-2.21 3.79-4 8.5-4s8.5 1.79 8.5 4" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
-              <h2 className="text-xl font-semibold text-gray-900 mb-2">SQL Query Generator</h2>
-              <p className="text-gray-600 text-sm mb-4">Convert natural language to SQL queries for financial data analysis and reporting.</p>
-              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'sql' ? '✓ Selected' : 'Select Tool'}</div>
+              <h2 className="text-xl font-semibold text-gray-900 mb-2">Platform Assistant</h2>
+              <p className="text-gray-600 text-sm mb-4">Ask questions about the platform, datasets, metrics, and system capabilities.</p>
+              <div className="text-blue-700 font-medium text-sm">{selectedTool === 'assistant' ? '✓ Selected' : 'Select Tool'}</div>
             </div>
           </div>
 
@@ -316,32 +355,32 @@ function Tools() {
             </div>
           )}
 
-          {selectedTool === 'sql' && (
-            <div className="bg-white/80 backdrop-blur-sm shadow-xl rounded-2xl p-8 border border-white/20">
+          {selectedTool === 'assistant' && (
+            <div className="bg-white shadow-md rounded-xl p-8 border-2 border-blue-100">
               <div className="flex items-center mb-6">
-                <div className="w-10 h-10 bg-blue-900 rounded-xl flex items-center justify-center mr-4">
+                <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mr-4">
                   <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4V7M4 7c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4M4 7c0-2.21 3.79-4 8.5-4s8.5 1.79 8.5 4" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                 </div>
-                <h3 className="text-2xl font-semibold text-gray-800">SQL Query Generator</h3>
+                <h3 className="text-2xl font-semibold text-gray-800">Platform Assistant</h3>
               </div>
               
-              {/* Sample SQL Questions */}
+              {/* Sample Assistant Questions */}
               <div className="mb-6">
-                <h4 className="text-sm font-semibold text-gray-700 mb-3">Sample Questions</h4>
+                <h4 className="text-sm font-semibold text-gray-700 mb-3">Example Questions</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {[
-                    "Show me Microsoft's revenue growth from Q1 2024 to Q3 2024 by quarter",
-                    "Find all SEC filings from Apple that mention 'iPhone' or 'Services' revenue in 2024",
-                    "List NVIDIA's risk factors from their latest 10-K filing sorted by severity",
-                    "Get Tesla's automotive gross margins for each quarter in 2024",
-                    "Find all 10-K filings mentioning AI or automation technologies filed in 2024",
-                    "Compare NVIDIA and Tesla's R&D expenses as percentage of revenue in 2024"
+                    "What datasets are available in the platform?",
+                    "How many SEC filings do we have for Apple?",
+                    "What are the available workflows and their purposes?",
+                    "Show me the system metrics and performance statistics",
+                    "What RAGAS evaluation metrics are being tracked?",
+                    "How does the MD&A Analysis workflow work?"
                   ].map((question, idx) => (
                     <button
                       key={idx}
-                      onClick={() => setSqlQuery(question)}
+                      onClick={() => setAssistantQuery(question)}
                       className="text-left text-sm text-blue-700 hover:text-blue-900 hover:bg-blue-50 p-3 rounded-lg transition-colors duration-200 border border-blue-200"
                     >
                       "{question}"
@@ -352,36 +391,41 @@ function Tools() {
               
               <div className="flex flex-col gap-6">
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Natural Language Query</label>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Your Question</label>
                   <textarea
-                    value={sqlQuery}
-                    onChange={(e) => setSqlQuery(e.target.value)}
-                    placeholder="Describe what data you want to retrieve in plain English..."
-                    className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-blue-700 focus:ring-4 focus:ring-blue-500/20 transition-all duration-300 h-32 resize-none"
+                    value={assistantQuery}
+                    onChange={(e) => setAssistantQuery(e.target.value)}
+                    placeholder="Ask anything about the platform, datasets, workflows, metrics, or capabilities..."
+                    className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 transition-all duration-300 h-32 resize-none"
                   />
                 </div>
 
                 <button
-                  onClick={handleGenerateSQL}
-                  disabled={!sqlQuery.trim() || sqlLoading}
-                  className="px-6 py-3 bg-blue-900 text-white rounded-xl hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed font-semibold shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-0.5"
+                  onClick={handlePlatformAssistant}
+                  disabled={!assistantQuery.trim() || assistantLoading}
+                  className="px-6 py-3 bg-blue-900 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed font-semibold shadow-md hover:shadow-lg transition-all duration-200"
                 >
-                  {sqlLoading ? (
+                  {assistantLoading ? (
                     <div className="flex items-center justify-center">
                       <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                       </svg>
-                      Generating...
+                      Thinking...
                     </div>
-                  ) : 'Generate SQL Query'}
+                  ) : 'Ask Platform Assistant'}
                 </button>
 
-                {sqlResult && (
-                  <div className="mt-4 p-4 bg-blue-50 border-l-4 border-blue-900 rounded-xl">
-                    <h4 className="font-semibold text-blue-900 mb-2">Generated SQL</h4>
-                    <div className="text-gray-700 whitespace-pre-wrap text-sm font-mono bg-gray-900 text-blue-400 p-4 rounded-lg overflow-x-auto">
-                      {sqlResult}
+                {assistantResult && (
+                  <div className="mt-4 p-6 bg-blue-50 border-l-4 border-blue-700 rounded-xl">
+                    <h4 className="font-semibold text-blue-900 mb-3 flex items-center">
+                      <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      Answer
+                    </h4>
+                    <div className="text-gray-800 whitespace-pre-wrap leading-relaxed">
+                      {assistantResult}
                     </div>
                   </div>
                 )}
@@ -439,7 +483,7 @@ function Tools() {
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-2">Filing Forms</label>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                    {['10-K', '10-Q'].map(form => (
+                    {['10-K'].map(form => (
                       <button
                         key={form}
                         onClick={() => handleFormToggle(form)}
@@ -496,6 +540,143 @@ function Tools() {
                   <div className="mt-4 p-4 bg-blue-50 border-l-4 border-blue-900 rounded-xl">
                     <h4 className="font-semibold text-blue-900 mb-2">Ingestion Result</h4>
                     <div className="text-gray-700 whitespace-pre-line text-sm leading-relaxed">{ingestResult}</div>
+                  </div>
+                )}
+              </div>
+              )}
+            </div>
+          )}
+
+          {/* Data Deletion Tool */}
+          {selectedTool === 'deletion' && (
+            <div className="bg-white shadow-md rounded-xl p-8 border-2 border-red-200">
+              <div className="mb-6">
+                <h3 className="text-2xl font-semibold text-gray-800">Data Deletion</h3>
+                <p className="text-gray-600 text-sm mt-2">
+                  Delete a Pinecone namespace to permanently remove data from the vector database.
+                </p>
+              </div>
+
+              {!hasPermission('ingest_data') ? (
+                <div className="p-6 bg-yellow-50 border border-yellow-300 rounded-xl text-center">
+                  <svg className="w-12 h-12 text-yellow-600 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                  <p className="text-yellow-800 font-medium text-base">
+                    Data Deletion is only available to <span className="font-semibold text-yellow-900">Admin, Data Owners</span>.
+                  </p>
+                  <p className="text-yellow-700 text-sm mt-2">
+                    Your current role: <span className="font-medium">{currentUser?.role || 'Unknown'}</span>
+                  </p>
+                </div>
+              ) : (
+              <div>
+                <div className="bg-red-50 border-l-4 border-red-600 p-4 mb-6 rounded">
+                  <div className="flex">
+                    <div className="flex-shrink-0">
+                      <svg className="h-5 w-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                      </svg>
+                    </div>
+                    <div className="ml-3">
+                      <h3 className="text-sm font-medium text-red-900">Warning: Irreversible Action</h3>
+                      <div className="mt-2 text-sm text-red-800">
+                        <p>Deleting a namespace will permanently remove all vectors and cannot be undone. Make sure you have backups if needed.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Pinecone Index Name
+                    </label>
+                    <input
+                      type="text"
+                      value={deleteIndex}
+                      onChange={(e) => setDeleteIndex(e.target.value)}
+                      placeholder="gpaas-demo-index"
+                      className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-red-600 focus:ring-4 focus:ring-red-500/20 transition-all duration-300"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Namespace to Delete
+                    </label>
+                    <input
+                      type="text"
+                      value={deleteNamespace}
+                      onChange={(e) => setDeleteNamespace(e.target.value)}
+                      placeholder="sec_filings_aapl"
+                      className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-red-600 focus:ring-4 focus:ring-red-500/20 transition-all duration-300"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">Examples: sec_filings_aapl, sec_filings_nvda, sec_filings_tsla</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Confirmation (type: <span className="font-mono text-red-600">delete {deleteNamespace || '<namespace>'}</span>)
+                    </label>
+                    <input
+                      type="text"
+                      value={deleteConfirmation}
+                      onChange={(e) => setDeleteConfirmation(e.target.value)}
+                      placeholder={`delete ${deleteNamespace || 'namespace'}`}
+                      className="w-full border-2 border-gray-200 rounded-xl p-3 bg-white focus:border-red-600 focus:ring-4 focus:ring-red-500/20 transition-all duration-300 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  onClick={async () => {
+                    if (!deleteIndex || !deleteNamespace) {
+                      alert('Please provide both index name and namespace');
+                      return;
+                    }
+                    if (deleteConfirmation !== `delete ${deleteNamespace}`) {
+                      alert(`Please type exactly: delete ${deleteNamespace}`);
+                      return;
+                    }
+                    
+                    setDeleteLoading(true);
+                    setDeleteResult('');
+                    
+                    try {
+                      const res = await axios.post('/delete_namespace', {
+                        index_name: deleteIndex,
+                        namespace: deleteNamespace,
+                        confirmation: deleteConfirmation
+                      });
+                      
+                      setDeleteResult(`✓ Success: ${res.data.message}\n\nVectors deleted: ${res.data.vectors_deleted}`);
+                      setDeleteNamespace('');
+                      setDeleteConfirmation('');
+                    } catch (err) {
+                      setDeleteResult(`✗ Error: ${err.response?.data?.detail || err.message}`);
+                    } finally {
+                      setDeleteLoading(false);
+                    }
+                  }}
+                  disabled={deleteLoading || !deleteIndex || !deleteNamespace || deleteConfirmation !== `delete ${deleteNamespace}`}
+                  className="mt-6 w-full bg-gradient-to-r from-red-600 to-red-700 text-white py-3 px-6 rounded-xl font-semibold hover:from-red-700 hover:to-red-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 shadow-lg hover:shadow-xl"
+                >
+                  {deleteLoading ? 'Deleting...' : 'Delete Namespace'}
+                </button>
+
+                {deleteResult && (
+                  <div className={`mt-4 p-4 border-l-4 rounded-xl ${
+                    deleteResult.includes('✓') 
+                      ? 'bg-green-50 border-green-600' 
+                      : 'bg-red-50 border-red-600'
+                  }`}>
+                    <h4 className={`font-semibold mb-2 ${
+                      deleteResult.includes('✓') ? 'text-green-900' : 'text-red-900'
+                    }`}>
+                      Deletion Result
+                    </h4>
+                    <div className="text-gray-700 whitespace-pre-line text-sm leading-relaxed">{deleteResult}</div>
                   </div>
                 )}
               </div>

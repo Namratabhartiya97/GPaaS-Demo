@@ -57,10 +57,9 @@ class DataRetrievalAgent(BaseAgent):
             # Build metadata filter based on workflow type
             metadata_filter = None
             if workflow_id == "mda_analysis":
-                # MD&A is in 10-K annual reports
-                metadata_filter = {"form_type": {"$eq": "10-K"}}
-                print(f"[DataRetrievalAgent] Filtering for 10-K documents (MD&A workflow)")
-            
+                # MD&A is in both 10-K (annual) and 10-Q (quarterly) reports
+                metadata_filter = {"form_type": {"$in": ["10-K", "10-Q"]}}
+                print(f"[DataRetrievalAgent] Filtering for 10-K and 10-Q documents")            
             # Query Pinecone directly - OpenAI embeddings are high quality
             index = self.pc.Index(self.index_name)
             query_params = {

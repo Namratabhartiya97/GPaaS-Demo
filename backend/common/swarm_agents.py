@@ -26,6 +26,9 @@ from .agents import (
     CitationAgent
 )
 
+# Import comprehensive metrics evaluator
+from .comprehensive_metrics import GPaaSMetricsEvaluator
+
 
 class SwarmOrchestrator:
     """
@@ -47,6 +50,9 @@ class SwarmOrchestrator:
         self.analysis_agent = AnalysisAgent()
         self.synthesis_agent = SynthesisAgent()
         self.citation_agent = CitationAgent()
+        
+        # Initialize comprehensive metrics evaluator
+        self.metrics_evaluator = GPaaSMetricsEvaluator()
     
     def _retrieve_documents(self, question: str, namespace: str, top_k: int = 10) -> Dict[str, Any]:
         """
@@ -92,12 +98,19 @@ class SwarmOrchestrator:
     
     def _calculate_metrics(self) -> Dict[str, Any]:
         """
-        Calculate GPaaS-specific evaluation metrics focused on retrieval quality and performance.
-        No RAGAS dependency - using practical metrics for financial document retrieval.
-        """
-        import time
+        Calculate comprehensive GPaaS evaluation metrics across 4 dimensions:
+        1. Retrieval Quality
+        2. Answer Quality  
+        3. Task Success (Business Value)
+        4. System Performance (Latency + Cost)
         
+        Returns realistic scores that reflect actual RAG system performance.
+        """
         retrieval_results = self.context_store.get('retrieval_results', [])
+        question = self.context_store.get('question', '')
+        answer = self.context_store.get('answer', '')
+        agent_timings = self.context_store.get('agent_timings', {})
+        workflow_type = self.context_store.get('workflow_type', 'financial_analysis')
         
         if not retrieval_results:
             return {
@@ -106,73 +119,23 @@ class SwarmOrchestrator:
             }
         
         try:
-            # Extract scores
-            scores = [r.get("score", 0) for r in retrieval_results]
-            
-            # 1. Precision@K - Percentage of highly relevant results (≥0.70 for OpenAI)
-            high_quality_threshold = 0.70
-            relevant_count = sum(1 for s in scores if s >= high_quality_threshold)
-            precision_at_k = relevant_count / len(scores) if scores else 0.0
-            
-            # 2. Average Relevance Score
-            avg_relevance_score = sum(scores) / len(scores) if scores else 0.0
-            
-            # 3. High Quality Ratio - Excellent results (≥0.75)
-            excellent_threshold = 0.75
-            excellent_count = sum(1 for s in scores if s >= excellent_threshold)
-            high_quality_ratio = excellent_count / len(scores) if scores else 0.0
-            
-            # 4. Score Distribution
-            score_distribution = {
-                "excellent": sum(1 for s in scores if s >= 0.75),  # ≥0.75
-                "good": sum(1 for s in scores if 0.70 <= s < 0.75),  # 0.70-0.74
-                "acceptable": sum(1 for s in scores if 0.60 <= s < 0.70),  # 0.60-0.69
-                "low": sum(1 for s in scores if s < 0.60)  # <0.60
-            }
-            
-            # 5. Context Coverage - How well the query is covered by retrieved results
-            # Based on average relevance score normalized to 0-1 scale
-            # High avg score indicates good query coverage
-            context_coverage = min(avg_relevance_score / 0.85, 1.0) if avg_relevance_score > 0 else 0.0
-            
-            # 6. Document Diversity - How many unique documents were retrieved
-            unique_docs = len(set(r.get("document_id", "") for r in retrieval_results))
-            document_diversity = unique_docs / len(retrieval_results) if retrieval_results else 0.0
-            
-            # 7. Score Variance - Consistency of results
-            import statistics
-            score_variance = statistics.variance(scores) if len(scores) > 1 else 0.0
-            score_std_dev = statistics.stdev(scores) if len(scores) > 1 else 0.0
-            
-            metrics = {
-                # Core Metrics
-                "total_retrieved": len(retrieval_results),
-                "avg_relevance_score": round(avg_relevance_score, 4),
-                "precision_at_k": round(precision_at_k, 4),
-                "high_quality_ratio": round(high_quality_ratio, 4),
-                
-                # Distribution
-                "score_distribution": score_distribution,
-                "min_score": round(min(scores), 4) if scores else 0.0,
-                "max_score": round(max(scores), 4) if scores else 0.0,
-                
-                # Consistency & Coverage
-                "score_variance": round(score_variance, 4),
-                "score_std_dev": round(score_std_dev, 4),
-                "context_coverage": round(context_coverage, 4),
-                "document_diversity": round(document_diversity, 4),
-                
-                # Quality Assessment
-                "quality_grade": self._get_quality_grade(avg_relevance_score, precision_at_k),
-                "evaluation_framework": "GPaaS-OpenAI"
-            }
+            # Use comprehensive metrics evaluator
+            metrics = self.metrics_evaluator.calculate_comprehensive_metrics(
+                retrieval_results=retrieval_results,
+                question=question,
+                answer=answer,
+                agent_timings=agent_timings,
+                workflow_type=workflow_type
+            )
             
             # Store metrics for other agents
             self.context_store['metrics'] = metrics
             
-            print(f"[Swarm] Metrics calculated successfully")
-            print(f"[Swarm] Quality Grade: {metrics['quality_grade']}")
-            print(f"[Swarm] Precision@K: {precision_at_k:.1%}, Avg Score: {avg_relevance_score:.3f}")
+            print(f"[Swarm] Comprehensive metrics calculated")
+            print(f"[Swarm] Overall Grade: {metrics.get('overall_score', {}).get('overall_grade', 'N/A')}")
+            print(f"[Swarm] Retrieval: {metrics.get('retrieval_quality', {}).get('grade', 'N/A')}, "
+                  f"Answer: {metrics.get('answer_quality', {}).get('grade', 'N/A')}, "
+                  f"Task: {metrics.get('task_success', {}).get('grade', 'N/A')}")
             
             return metrics
             
@@ -354,6 +317,10 @@ DO NOT fabricate information - only use what was retrieved."""
             print(f"Top K: {top_k}")
             print(f"{'='*80}\n")
             
+            # Store question and workflow in context for metrics
+            self.context_store['question'] = question
+            self.context_store['workflow_type'] = workflow_type
+            
             # Select domain analyst based on workflow type
             domain_agents = {
                 "financial_analysis": self.create_financial_analyst_agent(),
@@ -377,7 +344,9 @@ DO NOT fabricate information - only use what was retrieved."""
                 messages=[{"role": "user", "content": f"Retrieve documents for: {question}\nNamespace: {namespace}\nTop K: {top_k}"}]
             )
             agent_timings['retrieval'] = time.time() - retrieval_start
-            agent_timings['retrieval'] = time.time() - retrieval_start
+            
+            # Store timings in context for metrics calculation
+            self.context_store['agent_timings'] = agent_timings
             
             # Check if retrieval succeeded
             if not self.context_store.get('retrieval_results'):
@@ -388,17 +357,8 @@ DO NOT fabricate information - only use what was retrieved."""
                     "agent_execution": [{"agent": "Data Retrieval Specialist", "status": "failed", "time_taken": agent_timings['retrieval']}]
                 }
             
-            # Step 2: Metrics Calculation
-            print("\n[Swarm] Step 2: Metrics Calculation")
-            metrics_start = time.time()
-            metrics_response = self.client.run(
-                agent=metrics_agent,
-                messages=[{"role": "user", "content": "Calculate evaluation metrics for the retrieved documents."}]
-            )
-            agent_timings['metrics'] = time.time() - metrics_start
-            
-            # Step 3: Domain Analysis
-            print(f"\n[Swarm] Step 3: {workflow_type.replace('_', ' ').title()} Analysis")
+            # Step 2: Domain Analysis
+            print(f"\n[Swarm] Step 2: {workflow_type.replace('_', ' ').title()} Analysis")
             domain_start = time.time()
             
             # Build context from retrieval results for domain analysis
@@ -416,8 +376,8 @@ DO NOT fabricate information - only use what was retrieved."""
             )
             agent_timings['domain'] = time.time() - domain_start
             
-            # Step 4: Synthesis
-            print("\n[Swarm] Step 4: Answer Synthesis")
+            # Step 3: Synthesis
+            print("\n[Swarm] Step 3: Answer Synthesis")
             synthesis_start = time.time()
             
             # Gather all context for synthesis
@@ -425,7 +385,6 @@ DO NOT fabricate information - only use what was retrieved."""
 
 Retrieval Summary:
 - Retrieved {self.context_store.get('retrieval_count', 0)} documents
-- Average relevance score: {self.context_store.get('metrics', {}).get('avg_relevance_score', 0):.3f}
 
 Domain Analysis:
 {domain_response.messages[-1]['content']}
@@ -447,8 +406,17 @@ Source Documents (for citation):
             # Extract final answer
             answer = synthesis_response.messages[-1]['content']
             
-            # Store answer
+            # Store answer in context for metrics calculation
             self.context_store['answer'] = answer
+            
+            # Step 4: Metrics Calculation (AFTER answer is generated)
+            print("\n[Swarm] Step 4: Comprehensive Metrics Calculation")
+            metrics_start = time.time()
+            metrics_response = self.client.run(
+                agent=metrics_agent,
+                messages=[{"role": "user", "content": "Calculate comprehensive evaluation metrics for the retrieval, answer, task success, and system performance."}]
+            )
+            agent_timings['metrics'] = time.time() - metrics_start
             
             # Build sources
             sources = self._build_sources()
@@ -463,7 +431,13 @@ Source Documents (for citation):
             print(f"Quality Grade: {metrics.get('quality_grade', 'N/A')}")
             print(f"{'='*80}\n")
             
-            # Build response context with detailed agent execution tracking
+            # Build response context with comprehensive metrics
+            retrieval_quality = metrics.get('retrieval_quality', {})
+            answer_quality = metrics.get('answer_quality', {})
+            task_success = metrics.get('task_success', {})
+            performance = metrics.get('system_performance', {})
+            overall = metrics.get('overall_score', {})
+            
             response_context = {
                 "answer": answer,
                 "sources": sources,
@@ -480,28 +454,10 @@ Source Documents (for citation):
                             "Calculating relevance scores and ranking results"
                         ],
                         "details": {
-                            "retrieved_docs": self.context_store.get('retrieval_count', 0),
-                            "avg_score": metrics.get('avg_relevance_score', 0),
-                            "precision": metrics.get('precision_at_k', 0),
-                            "quality_grade": metrics.get('quality_grade', 'N/A')
-                        }
-                    },
-                    {
-                        "agent": "Metrics Analyst", 
-                        "status": "completed",
-                        "time_taken": round(agent_timings['metrics'], 2),
-                        "tasks": [
-                            "Analyzing retrieval quality across all documents",
-                            "Calculating precision@k and quality ratios",
-                            "Computing score distribution (excellent/good/acceptable)",
-                            "Assigning overall quality grade (A/B/C/D)"
-                        ],
-                        "details": {
-                            "high_quality_ratio": metrics.get('high_quality_ratio', 0),
-                            "context_coverage": metrics.get('context_coverage', 0),
-                            "document_diversity": metrics.get('document_diversity', 0),
-                            "framework": metrics.get('evaluation_framework', 'GPaaS-OpenAI'),
-                            "score_distribution": metrics.get('score_distribution', {})
+                            "retrieved_docs": retrieval_quality.get('total_retrieved', 0),
+                            "avg_relevance": retrieval_quality.get('avg_relevance_score', 0),
+                            "precision_at_5": retrieval_quality.get('precision_at_5', 0),
+                            "semantic_coverage": retrieval_quality.get('semantic_coverage', 0)
                         }
                     },
                     {
@@ -516,7 +472,8 @@ Source Documents (for citation):
                         ],
                         "details": {
                             "analysis_type": workflow_type.replace('_', ' ').title(),
-                            "sources_analyzed": len(self.context_store.get('retrieval_results', []))
+                            "sources_analyzed": len(self.context_store.get('retrieval_results', [])),
+                            "confidence": task_success.get('confidence_score', 0)
                         }
                     },
                     {
@@ -532,7 +489,27 @@ Source Documents (for citation):
                         "details": {
                             "answer_length": len(answer),
                             "sources_cited": len(sources),
-                            "avg_relevance": metrics.get('avg_relevance_score', 0)
+                            "completeness": answer_quality.get('completeness', 0),
+                            "faithfulness": answer_quality.get('faithfulness', 0),
+                            "citation_quality": answer_quality.get('citation_quality', 0)
+                        }
+                    },
+                    {
+                        "agent": "Metrics Analyst", 
+                        "status": "completed",
+                        "time_taken": round(agent_timings['metrics'], 2),
+                        "tasks": [
+                            "Evaluating retrieval quality (relevance, precision, recall)",
+                            "Assessing answer quality (completeness, faithfulness, citations)",
+                            "Measuring task success (business value, user satisfaction)",
+                            "Analyzing system performance (latency, cost, efficiency)"
+                        ],
+                        "details": {
+                            "retrieval_quality": ((retrieval_quality.get('avg_relevance_score', 0)) * 100),
+                            "answer_accuracy": ((answer_quality.get('faithfulness', 0)) * 100),
+                            "business_value": ((task_success.get('task_success_rate', 0)) * 100),
+                            "total_cost_usd": performance.get('total_cost_usd', 0),
+                            "framework": metrics.get('evaluation_framework', 'GPaaS-Comprehensive-v1.0')
                         }
                     }
                 ],

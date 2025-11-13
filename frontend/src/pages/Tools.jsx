@@ -21,7 +21,7 @@ function Tools() {
   
   // Data ingestion states - SEC filings only
   const [ingestTicker, setIngestTicker] = useState('');
-  const [ingestForms, setIngestForms] = useState(['10-K']);
+  const [ingestForms, setIngestForms] = useState(['10-K', '10-Q']);
   const [ingestAfterDate, setIngestAfterDate] = useState('');
   const [ingestBeforeDate, setIngestBeforeDate] = useState('');
   const [ingestResult, setIngestResult] = useState('');
@@ -483,7 +483,7 @@ function Tools() {
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-2">Filing Forms</label>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                    {['10-K'].map(form => (
+                    {['10-K', '10-Q'].map(form => (
                       <button
                         key={form}
                         onClick={() => handleFormToggle(form)}

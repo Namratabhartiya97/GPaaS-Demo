@@ -88,7 +88,7 @@ def get_pinecone_client():
 def clean_html(html_content: str) -> str:
     """
     Comprehensive cleaning of SEC filing HTML/XML content:
-    - Extract ONLY the main 10-K document (TYPE: 10-K), skip exhibits
+    - Extract ONLY the main filing document (TYPE: 10-K or 10-Q), skip exhibits
     - Skip EDGAR submission headers (before <DOCUMENT> tags)
     - Parse with BeautifulSoup for robust HTML/XML handling
     - Remove script, style, metadata, and XBRL elements
@@ -107,10 +107,10 @@ def clean_html(html_content: str) -> str:
     if not html_content or len(html_content) < 100:
         return ""
     
-    # CRITICAL: Extract ONLY the main 10-K document, skip exhibits
+    # CRITICAL: Extract ONLY the main filing document (10-K or 10-Q), skip exhibits
     # SEC filings have multiple <DOCUMENT> sections with format:
     #   <DOCUMENT>
-    #   <TYPE>10-K         <-- WANT THIS ONE (no closing tag!)
+    #   <TYPE>10-K or 10-Q  <-- WANT THIS ONE (no closing tag!)
     #   <SEQUENCE>1
     #   ... content ...
     #   </DOCUMENT>
@@ -121,6 +121,7 @@ def clean_html(html_content: str) -> str:
     
     main_doc_start = None
     main_doc_end = None
+    main_filing_type = None
     
     # Find all <DOCUMENT> sections and their TYPE values
     # Pattern: <TYPE> followed by value until newline
@@ -132,8 +133,10 @@ def clean_html(html_content: str) -> str:
         doc_type = match.group(1).strip().upper()  # Get type and normalize
         doc_types_found.append(doc_type)
         
-        if doc_type == '10-K':
-            # Found the main filing document (10-K)
+        # Accept both 10-K (annual) and 10-Q (quarterly) filings
+        if doc_type in ['10-K', '10-Q']:
+            # Found the main filing document
+            main_filing_type = doc_type
             main_doc_start = match.start()
             # Find where this document ends (next <DOCUMENT> tag)
             next_doc = html_content.find('<DOCUMENT>', match.end())
@@ -151,16 +154,16 @@ def clean_html(html_content: str) -> str:
         original_len = len(html_content)
         html_content = html_content[main_doc_start:main_doc_end]
         exhibits_skipped = len([t for t in doc_types_found if t.startswith('EX-')])
-        print(f"[HTML Cleaning] Extracted main {doc_types_found[0]} document, skipped {exhibits_skipped} exhibits")
+        print(f"[HTML Cleaning] Extracted main {main_filing_type} document, skipped {exhibits_skipped} exhibits")
         print(f"[HTML Cleaning] Size reduction: {original_len:,} → {len(html_content):,} chars ({len(html_content)/original_len*100:.1f}% kept)")
     else:
         # Debug: show what document types we found
         if doc_types_found:
-            print(f"[HTML Cleaning] Warning: TYPE tags found: {doc_types_found[:5]}, but no '10-K' - using fallback")
+            print(f"[HTML Cleaning] Warning: TYPE tags found: {doc_types_found[:5]}, but no '10-K' or '10-Q' - using fallback")
         else:
             print(f"[HTML Cleaning] Warning: No TYPE tags found - using fallback")
             
-        # Fallback: just skip to first <DOCUMENT> tag if TYPE: 10-K not found
+        # Fallback: just skip to first <DOCUMENT> tag if TYPE not found
         document_start = html_content.find('<DOCUMENT>')
         if document_start != -1:
             html_content = html_content[document_start:]

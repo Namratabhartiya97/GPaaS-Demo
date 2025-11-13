@@ -2,21 +2,75 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: 'GPaaS Platform - ECS Fargate deployment with auto-scaling'
 
 Parameters:
+  # AWS Credentials (for Bedrock access if needed)
+  AWSAccessKeyId:
+    Type: String
+    Description: AWS Access Key ID
+    NoEcho: true
+  
+  AWSSecretAccessKey:
+    Type: String
+    Description: AWS Secret Access Key
+    NoEcho: true
+  
+  # Pinecone Configuration
   PineconeApiKey:
     Type: String
     Description: Pinecone API key for vector database
     NoEcho: true
   
+  PineconeIndex:
+    Type: String
+    Description: Pinecone index name
+    Default: gpaas-index
+  
+  PineconeEnv:
+    Type: String
+    Description: Pinecone environment/region
+    Default: us-east-1
+  
+  # OpenAI Configuration
   OpenAIApiKey:
     Type: String
     Description: OpenAI API key for embeddings and chat
     NoEcho: true
-    
-  PineconeIndex:
+  
+  OpenAIModel:
     Type: String
-    Description: Pinecone index name
-    Default: gpaas-vectors
-    
+    Description: OpenAI model to use
+    Default: gpt-4o-mini
+  
+  OpenAIEmbeddingModel:
+    Type: String
+    Description: OpenAI embedding model to use
+    Default: text-embedding-ada-002
+  
+  # LLM Provider Selection
+  LLMProvider:
+    Type: String
+    Description: LLM provider to use (openai or bedrock)
+    Default: openai
+    AllowedValues: [openai, bedrock]
+  
+  # Company Information for SEC filings
+  CompanyName:
+    Type: String
+    Description: Company name for SEC EDGAR user-agent
+    Default: GPaaS Platform
+  
+  CompanyEmail:
+    Type: String
+    Description: Company email for SEC EDGAR user-agent
+    Default: info@gpaas.com
+  
+  # Swarm Configuration
+  UseSwarm:
+    Type: String
+    Description: Enable OpenAI Swarm multi-agent orchestration
+    Default: "true"
+    AllowedValues: ["true", "false"]
+  
+  # Environment
   Environment:
     Type: String
     Description: Environment name
@@ -216,6 +270,9 @@ Resources:
         - !Ref PublicSubnet2
       SecurityGroups:
         - !Ref ALBSecurityGroup
+      LoadBalancerAttributes:
+        - Key: idle_timeout.timeout_seconds
+          Value: '300'
       Tags:
         - Key: Name
           Value: !Sub ${AWS::StackName}-alb
@@ -235,6 +292,13 @@ Resources:
       HealthCheckTimeoutSeconds: 5
       HealthyThresholdCount: 2
       UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '30'
+        - Key: stickiness.enabled
+          Value: 'true'
+        - Key: stickiness.type
+          Value: 'lb_cookie'
 
   IngestionServiceTargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup
@@ -250,6 +314,9 @@ Resources:
       HealthCheckTimeoutSeconds: 5
       HealthyThresholdCount: 2
       UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '30'
 
   FrontendTargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup
@@ -278,22 +345,10 @@ Resources:
       Port: 80
       Protocol: HTTP
 
-  QueryServiceListenerRule:
-    Type: AWS::ElasticLoadBalancingV2::ListenerRule
-    Properties:
-      Actions:
-        - Type: forward
-          TargetGroupArn: !Ref QueryServiceTargetGroup
-      Conditions:
-        - Field: path-pattern
-          Values:
-            - '/datasets*'
-            - '/workflows*'
-            - '/summarize*'
-            - '/platform_assistant*'
-            - '/infrastructure*'
-      ListenerArn: !Ref ALBListener
-      Priority: 100
+  # ALB Listener Rules:
+  # Priority 1: Ingestion Service (catches /ingest*)
+  # Priority 2: Query Service (catches all API endpoints)
+  # Default action forwards to Frontend (static files)
 
   IngestionServiceListenerRule:
     Type: AWS::ElasticLoadBalancingV2::ListenerRule
@@ -306,7 +361,39 @@ Resources:
           Values:
             - '/ingest*'
       ListenerArn: !Ref ALBListener
-      Priority: 200
+      Priority: 1
+
+  QueryServiceListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref QueryServiceTargetGroup
+      Conditions:
+        - Field: path-pattern
+          Values:
+            - '/datasets*'
+            - '/workflows*'
+            - '/delete_namespace*'
+            - '/summarize*'
+            - '/platform_assistant*'
+      ListenerArn: !Ref ALBListener
+      Priority: 2
+
+  QueryServiceListenerRule2:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref QueryServiceTargetGroup
+      Conditions:
+        - Field: path-pattern
+          Values:
+            - '/infrastructure*'
+            - '/export*'
+            - '/health'
+      ListenerArn: !Ref ALBListener
+      Priority: 3
 
   # ECS Cluster
   ECSCluster:
@@ -407,12 +494,32 @@ Resources:
             - ContainerPort: 8005
               Protocol: tcp
           Environment:
+            - Name: AWS_ACCESS_KEY_ID
+              Value: !Ref AWSAccessKeyId
+            - Name: AWS_SECRET_ACCESS_KEY
+              Value: !Ref AWSSecretAccessKey
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
             - Name: PINECONE_API_KEY
               Value: !Ref PineconeApiKey
-            - Name: OPENAI_API_KEY
-              Value: !Ref OpenAIApiKey
             - Name: PINECONE_INDEX
               Value: !Ref PineconeIndex
+            - Name: PINECONE_ENV
+              Value: !Ref PineconeEnv
+            - Name: OPENAI_API_KEY
+              Value: !Ref OpenAIApiKey
+            - Name: OPENAI_MODEL
+              Value: !Ref OpenAIModel
+            - Name: OPENAI_EMBEDDING_MODEL
+              Value: !Ref OpenAIEmbeddingModel
+            - Name: LLM_PROVIDER
+              Value: !Ref LLMProvider
+            - Name: COMPANY_NAME
+              Value: !Ref CompanyName
+            - Name: COMPANY_EMAIL
+              Value: !Ref CompanyEmail
+            - Name: USE_SWARM
+              Value: !Ref UseSwarm
             - Name: ENVIRONMENT
               Value: !Ref Environment
           LogConfiguration:
@@ -441,12 +548,32 @@ Resources:
             - ContainerPort: 8001
               Protocol: tcp
           Environment:
+            - Name: AWS_ACCESS_KEY_ID
+              Value: !Ref AWSAccessKeyId
+            - Name: AWS_SECRET_ACCESS_KEY
+              Value: !Ref AWSSecretAccessKey
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
             - Name: PINECONE_API_KEY
               Value: !Ref PineconeApiKey
-            - Name: OPENAI_API_KEY
-              Value: !Ref OpenAIApiKey
             - Name: PINECONE_INDEX
               Value: !Ref PineconeIndex
+            - Name: PINECONE_ENV
+              Value: !Ref PineconeEnv
+            - Name: OPENAI_API_KEY
+              Value: !Ref OpenAIApiKey
+            - Name: OPENAI_MODEL
+              Value: !Ref OpenAIModel
+            - Name: OPENAI_EMBEDDING_MODEL
+              Value: !Ref OpenAIEmbeddingModel
+            - Name: LLM_PROVIDER
+              Value: !Ref LLMProvider
+            - Name: COMPANY_NAME
+              Value: !Ref CompanyName
+            - Name: COMPANY_EMAIL
+              Value: !Ref CompanyEmail
+            - Name: USE_SWARM
+              Value: !Ref UseSwarm
             - Name: ENVIRONMENT
               Value: !Ref Environment
           LogConfiguration:

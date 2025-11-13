@@ -66,9 +66,14 @@ BLOCKED_PATTERNS = [
     r'<script[^>]*>.*?</script>',  # XSS attempts
     r'javascript:',                 # JavaScript protocol
     r'on\w+\s*=',                  # Event handlers
-    r'(union|select|insert|update|delete|drop|create|alter)\s+(all|distinct|from|table|database)',  # SQL injection
+    r'\b(union|select|insert|update|delete|drop|create|alter|exec|execute|declare|cast|convert)\b.*\b(select|from|where|table|database|column|into|values|set)\b',  # SQL injection with context
+    r'\b(drop|truncate|delete)\s+(table|database|schema)',  # Destructive SQL commands
+    r';\s*(drop|delete|update|insert|create|alter)',  # SQL injection via semicolon
+    r'(--|#|\/\*)',  # SQL comment indicators
     r'exec\s*\(',                  # Code execution attempts
     r'eval\s*\(',                  # Eval attempts
+    r'\bor\b\s+[\'"]?1[\'"]?\s*=\s*[\'"]?1',  # Classic SQL injection (OR 1=1)
+    r'\bunion\b\s+\bselect\b',     # UNION-based SQL injection
 ]
 
 def sanitize_query(query: str) -> str:
@@ -605,9 +610,10 @@ def _generate_platform_answer(question: str, context: str) -> str:
             return """OpenAI API key not configured. Please set the OPENAI_API_KEY environment variable.
 
 However, here are some key platform facts:
-- Vector Database: Pinecone with SEC filings from NVDA, MSFT, AAPL, TSLA, GOOG
+- Vector Database: Pinecone with SEC filings from AAPL, MSFT, GOOG, NVDA, TSLA, JPM
 - Microservices: Query Service (8005), Ingestion Service (8001)
 - Frontend: React 18 with Tailwind CSS on port 5173
+- AI Models: OpenAI (GPT-4o-mini for generation, text-embedding-ada-002 for embeddings)
 - 4 User Roles: Admin, Data Owner, Business User, Auditor
 - 6 Divisions: Sales & Trading, Research, Risk Management, Compliance, Operations, Asset & Wealth Management"""
         
@@ -615,9 +621,10 @@ However, here are some key platform facts:
             return """AWS credentials not configured. Please set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
 
 However, here are some key platform facts:
-- Vector Database: Pinecone with SEC filings from NVDA, MSFT, AAPL, TSLA, GOOG
+- Vector Database: Pinecone with SEC filings from AAPL, MSFT, GOOG, NVDA, TSLA, JPM
 - Microservices: Query Service (8005), Ingestion Service (8001)
 - Frontend: React 18 with Tailwind CSS on port 5173
+- AI Models: OpenAI (GPT-4o-mini for generation, text-embedding-ada-002 for embeddings)
 - 4 User Roles: Admin, Data Owner, Business User, Auditor
 - 6 Divisions: Sales & Trading, Research, Risk Management, Compliance, Operations, Asset & Wealth Management"""
         
@@ -662,10 +669,10 @@ Provide a detailed, accurate answer based on the platform data in the system con
 
 Key Platform Information:
 - Vector Database: Pinecone with multi-namespace architecture
-- Pre-loaded Datasets: SEC filings from AAPL, MSFT, GOOG, NVDA, TSLA (Jan-Oct 2025)
+- Pre-loaded Datasets: SEC filings from AAPL, MSFT, GOOG, NVDA, TSLA, JPM (Jan-Oct 2025)
 - Microservices: Query Service (port 8005), Ingestion Service (port 8001), Frontend (port 5173)
-- Technology: FastAPI backend, React 18 frontend, AWS Bedrock (Claude 3.5 Sonnet, Titan Embeddings V2)
-- Workflows: Financial Analysis, Risk Assessment, MD&A Analysis, Document Q&A
+- Technology: FastAPI backend, React 18 frontend, OpenAI (GPT-4o-mini, text-embedding-ada-002)
+- Workflows: Financial Analysis, Risk Assessment, Document Q&A
 - Governance: 4 roles across 6 divisions with 207 total users
 - AWS Infrastructure: 18 accounts, ~$47K monthly cost
 
@@ -1341,7 +1348,21 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, req
                 # Already a Source object
                 sources.append(src)
         
-        return WorkflowRunResponse(
+        # Ensure metrics is JSON serializable
+        try:
+            import json
+            json.dumps(metrics)  # Test if metrics can be serialized
+        except (TypeError, ValueError) as e:
+            print(f"[WARNING] Metrics not serializable, converting to dict: {e}")
+            if hasattr(metrics, 'dict'):
+                metrics = metrics.dict()
+            elif hasattr(metrics, '__dict__'):
+                metrics = metrics.__dict__
+            else:
+                print(f"[WARNING] Cannot convert metrics, setting to None")
+                metrics = None
+        
+        response = WorkflowRunResponse(
             answer=answer, 
             sources=sources, 
             agents=agent_names if agent_names else wf["agents"],
@@ -1349,45 +1370,21 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, req
             metrics=metrics
         )
         
+        print(f"[SUCCESS] Workflow completed successfully, returning response")
+        return response
+        
+    except HTTPException:
+        # Re-raise HTTP exceptions (like guardrail violations)
+        raise
     except Exception as e:
-        print(f"Agent workflow error: {e}")
+        print(f"[ERROR] Agent workflow error: {e}")
         import traceback
         traceback.print_exc()
-        # Fallback to basic implementation
-        detailed_contexts = _retrieve_detailed_contexts(dataset_id, req.question, req.top_k or 3)
-        contexts = [ctx["text"] for ctx in detailed_contexts]
-        answer = generate_rag_answer(req.question, contexts)
-        sources: List[Source] = []
-        for ctx_info in detailed_contexts:
-            doc_id = ctx_info.get("document_id", "unknown")
-            namespace = ctx_info.get("namespace", "unknown")
-            chunk_id = ctx_info.get("chunk_id", "")
-            score = ctx_info.get("score", 0)
-            
-            citation_text = f"Document: {doc_id}"
-            if chunk_id and chunk_id != doc_id:
-                citation_text += f" (Chunk: {chunk_id})"
-            citation_text += f" | Namespace: {namespace} | Relevance: {score:.3f}"
-            
-            sources.append(Source(
-                snippet=ctx_info["text"][:500] + "..." if len(ctx_info["text"]) > 500 else ctx_info["text"],
-                citation=citation_text,
-                namespace=namespace,
-                document_id=doc_id,
-                chunk_id=chunk_id,
-                score=score,
-                metadata=ctx_info.get("metadata", {})
-            ))
         
-        # Calculate metrics for fallback path too
-        metrics = _calculate_retrieval_metrics(detailed_contexts, req.top_k or 3)
-        
-        return WorkflowRunResponse(
-            answer=answer, 
-            sources=sources, 
-            agents=wf["agents"],
-            agent_execution=None,  # No detailed execution in fallback
-            metrics=metrics
+        # Return error response with details
+        raise HTTPException(
+            status_code=500,
+            detail=f"Workflow execution failed: {str(e)}"
         )
 
 
@@ -1482,8 +1479,8 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append(f"Total Users: 207")
         context_parts.append(f"Monthly Cloud Cost: ~$47,000")
         context_parts.append(f"Vector Database: Pinecone (multi-namespace)")
-        context_parts.append(f"AI/ML Models: AWS Bedrock (Claude 3.5 Sonnet, Titan Embeddings V2)")
-        context_parts.append(f"Microservices: Query Service, Ingestion Service, Frontend")
+        context_parts.append(f"AI/ML Models: OpenAI (GPT-4o-mini for generation, text-embedding-ada-002 for embeddings)")
+        context_parts.append(f"Microservices: Query Service (port 8005), Ingestion Service (port 8001), Frontend (port 5173)")
         context_parts.append(f"Key Workflows: Financial Analysis, Risk Assessment")
         context_parts.append(f"Governance: 4 roles (Admin, Data Owner, Business User, Auditor)")
         context_parts.append(f"Tools: Document Summarizer, Platform Assistant, Data Ingestion, Data Deletion")
@@ -1535,11 +1532,27 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("  - Similarity metric: Cosine similarity")
         context_parts.append("  - Metadata filtering: By company, filing_type, date range")
         context_parts.append("  - Score threshold: Configurable minimum relevance score (≥0.70 for high quality)")
-        context_parts.append("\nQuality Metrics:")
-        context_parts.append("  - Precision@k: Percentage of relevant chunks in top-k results")
-        context_parts.append("  - High Quality Ratio: Proportion of chunks scoring above quality threshold (≥0.70)")
-        context_parts.append("  - Context Coverage: How well retrieved content covers the question")
-        context_parts.append("  - Average Retrieval Score: Mean similarity score across all retrieved chunks")
+        context_parts.append("\nEvaluation Metrics (4 Key Metrics Displayed in UI - from backend/common/comprehensive_metrics.py):")
+        context_parts.append("  1. Retrieval Quality (avg_relevance_score):")
+        context_parts.append("     - Measures vector search accuracy and semantic similarity")
+        context_parts.append("     - Based on cosine similarity scores from Pinecone")
+        context_parts.append("     - Realistic range: 50-85% for financial documents")
+        context_parts.append("     - Also tracks: precision@5, recall estimate, semantic coverage, document diversity")
+        context_parts.append("  2. Answer Accuracy (faithfulness):")
+        context_parts.append("     - Measures how well answer is grounded in retrieved sources")
+        context_parts.append("     - Checks for citations, company names, numbers, dates in answer")
+        context_parts.append("     - Realistic range: 68-88%")
+        context_parts.append("     - Also tracks: completeness, relevance, citation quality")
+        context_parts.append("  3. Business Value (task_success_rate):")
+        context_parts.append("     - Measures whether answer delivers actionable business insights")
+        context_parts.append("     - Checks for actionable insights, specific data, contextual explanations")
+        context_parts.append("     - Realistic range: 65-90%")
+        context_parts.append("     - Also tracks: user satisfaction estimate, confidence score")
+        context_parts.append("  4. Cost Efficiency (total_cost_usd):")
+        context_parts.append("     - Actual per-query cost calculation")
+        context_parts.append("     - Includes: GPT-4o-mini tokens (input/output), text-embedding-ada-002 tokens")
+        context_parts.append("     - Pricing: $0.150/1M input tokens, $0.600/1M output tokens, $0.10/1M embedding tokens")
+        context_parts.append("     - Also tracks: total latency, retrieval latency, agent processing time")
         
         # USE CASES / WORKFLOWS
         context_parts.append("\n=== AVAILABLE WORKFLOWS (FROM USE CASES PAGE) ===")
@@ -1660,7 +1673,7 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("Backend (Python Microservices):")
         context_parts.append("  - Framework: FastAPI (async Python web framework)")
         context_parts.append("  - Language: Python 3.11+")
-        context_parts.append("  - Libraries: Pinecone SDK, boto3 (AWS/Bedrock), Pydantic, Cohere SDK")
+        context_parts.append("  - Libraries: Pinecone SDK, OpenAI SDK, Pydantic")
         context_parts.append("  - Query Service: Port 8005 (workflows, RAG, summarization, platform assistant)")
         context_parts.append("  - Ingestion Service: Port 8001 (document processing, embedding, storage)")
         context_parts.append("\nFrontend (React SPA):")
@@ -1679,7 +1692,9 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("\nAI/ML Services:")
         context_parts.append("  - Embeddings: OpenAI text-embedding-ada-002 (1536 dimensions)")
         context_parts.append("  - LLM: OpenAI gpt-4o-mini (text generation, analysis)")
-        context_parts.append("  - Retrieval: Direct semantic similarity search (no HyDE or enhancement needed)")
+        context_parts.append("  - Multi-Agent Orchestration: OpenAI Swarm framework for coordinating specialized agents")
+        context_parts.append("  - Agent Types: Data Retrieval Agent, Financial Extraction Agent, Analysis Agent, Synthesis Agent, Citation Agent")
+        context_parts.append("  - Retrieval: Direct semantic similarity search using Pinecone vector database")
         context_parts.append("\nDeployment & Infrastructure:")
         context_parts.append("  - Platform: AWS ECS Fargate (serverless containers)")
         context_parts.append("  - Load Balancer: Application Load Balancer (ALB)")
@@ -1744,18 +1759,18 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         return PlatformAssistantResponse(
             answer=f"""Error processing your question. However, here are the key platform facts:
 
-    The GPaaS platform uses:
-    - Vector Database: Pinecone with SEC filings from NVDA, MSFT, AAPL, TSLA, GOOG
-    - Microservices: Query Service (8005), Ingestion Service (8001), Frontend (5173)
-    - AI: AWS Bedrock Claude 3.5 Sonnet (generation), Titan Embeddings V2 (1024-dim)
-    - Workflows: Financial Analysis, Risk Assessment, MD&A Analysis, Document Q&A
-    - Tools: Document Summarizer, Platform Assistant, Data Ingestion
-    - Governance: 4 roles (Admin, Data Owner, Business User, Auditor)
-    - Deployment: AWS ECS Fargate with CloudWatch monitoring
+The GPaaS platform uses:
+- Vector Database: Pinecone with SEC filings from AAPL, MSFT, GOOG, NVDA, TSLA, JPM
+- Microservices: Query Service (8005), Ingestion Service (8001), Frontend (5173)
+- AI: OpenAI (GPT-4o-mini for generation, text-embedding-ada-002 for embeddings 1536-dim)
+- Workflows: Financial Analysis, Risk Assessment, Document Q&A
+- Tools: Document Summarizer, Platform Assistant, Data Ingestion, Data Deletion
+- Governance: 4 roles (Admin, Data Owner, Business User, Auditor)
+- Deployment: AWS ECS Fargate with Application Load Balancer, CloudWatch monitoring
 
-    Error: {str(e)}
+Error: {str(e)}
 
-    Please rephrase your question or contact support."""
+Please rephrase your question or contact support."""
             )
         
 

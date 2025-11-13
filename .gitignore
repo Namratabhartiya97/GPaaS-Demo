@@ -95,3 +95,4 @@ Thumbs.db
 *.key
 *.cert
 secrets.yaml
+infra/parameters.json

@@ -524,14 +524,6 @@ function Dashboard() {
                       <stop offset="5%" stopColor="#1e40af" stopOpacity={0.9}/>
                       <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.6}/>
                     </linearGradient>
-                    <linearGradient id="useCaseGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#60a5fa" stopOpacity={0.9}/>
-                      <stop offset="95%" stopColor="#93c5fd" stopOpacity={0.6}/>
-                    </linearGradient>
-                    <linearGradient id="userGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#2563eb" stopOpacity={0.9}/>
-                      <stop offset="95%" stopColor="#60a5fa" stopOpacity={0.6}/>
-                    </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
                   <XAxis 
@@ -595,14 +587,14 @@ function Dashboard() {
                   <Bar 
                     yAxisId="metrics"
                     dataKey="useCases" 
-                    fill="url(#useCaseGradient)"
+                    fill="#3b82f6"
                     radius={[8, 8, 0, 0]}
                     barSize={30}
                   />
                   <Bar 
                     yAxisId="metrics"
                     dataKey="users" 
-                    fill="url(#userGradient)"
+                    fill="#60a5fa"
                     radius={[8, 8, 0, 0]}
                     barSize={30}
                   />

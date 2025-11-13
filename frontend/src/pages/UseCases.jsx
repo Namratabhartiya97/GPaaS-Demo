@@ -229,12 +229,12 @@ function UseCases() {
     const workflow = workflows.find(w => w.id === selectedWorkflowId);
     setActiveWorkflow(workflow);
     
-    // Initialize agent progress - use generic agent names until we get real ones from backend
+    // Initialize agent progress - updated order: Retrieval → Domain → Synthesis → Metrics
     const initialAgents = [
       { name: 'Data Retrieval Specialist', status: 'pending', message: '' },
-      { name: 'Metrics Analyst', status: 'pending', message: '' },
       { name: 'Domain Analyst', status: 'pending', message: '' },
-      { name: 'Research Synthesizer', status: 'pending', message: '' }
+      { name: 'Research Synthesizer', status: 'pending', message: '' },
+      { name: 'Metrics Analyst', status: 'pending', message: '' }
     ];
     setAgentProgress(initialAgents);
     setCurrentAgentIndex(-1);
@@ -1097,110 +1097,60 @@ function UseCases() {
                           <svg className="w-5 h-5 text-blue-900 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
                           </svg>
-                          <h4 className="text-lg font-semibold text-blue-900">Retrieval Metrics</h4>
+                          <h4 className="text-lg font-semibold text-blue-900">Evaluation Metrics</h4>
                         </div>
                         {result.metrics && (
                           <div className="text-sm font-semibold px-3 py-1 bg-blue-100 rounded-full text-blue-900">
-                            Avg Score: {(result.metrics.avg_relevance_score * 100).toFixed(1)}%
+                            4 Key Metrics
                           </div>
                         )}
                       </div>
                     </div>
                     
                     <div className="p-6 space-y-4 bg-white">
-                      {/* Evaluation Metrics */}
+                      {/* Simple 4 Key Metrics */}
                       {result.metrics && (
                         <div className="bg-gray-50 rounded-lg p-4 mb-4 border border-gray-200">
-                          <div className="text-xs font-bold text-blue-900 mb-3 flex items-center">
-                            <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                            </svg>
-                            Retrieval Quality Assessment
+                          <div className="text-xs font-bold text-blue-900 mb-4">
+                            Top 4 Evaluation Metrics
                           </div>
-                          <div className="grid grid-cols-3 gap-3 text-xs">
-                            {/* Primary Metrics */}
-                            <div className="bg-white rounded p-2 border border-blue-100">
-                              <div className="text-gray-500 text-[10px] font-medium mb-1">Avg Relevance</div>
-                              <div className={`text-lg font-bold ${
-                                result.metrics.avg_relevance_score >= 0.70 ? 'text-green-700' :
-                                result.metrics.avg_relevance_score >= 0.60 ? 'text-yellow-600' :
-                                'text-red-600'
-                              }`}>
-                                {(result.metrics.avg_relevance_score * 100).toFixed(1)}%
+                          <div className="grid grid-cols-4 gap-4">
+                            {/* 1. Retrieval Quality */}
+                            <div className="bg-white rounded-lg p-3 border border-blue-100">
+                              <div className="text-gray-500 text-xs font-medium mb-2">Retrieval Quality</div>
+                              <div className="text-2xl font-bold text-blue-900">
+                                {((result.metrics.retrieval_quality?.avg_relevance_score || 0) * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Target: ≥70%</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Vector search accuracy</div>
                             </div>
                             
-                            <div className="bg-white rounded p-2 border border-blue-100">
-                              <div className="text-gray-500 text-[10px] font-medium mb-1">Precision@{result.metrics.total_retrieved}</div>
-                              <div className={`text-lg font-bold ${
-                                result.metrics.precision_at_k >= 0.80 ? 'text-green-700' :
-                                result.metrics.precision_at_k >= 0.60 ? 'text-yellow-600' :
-                                'text-red-600'
-                              }`}>
-                                {(result.metrics.precision_at_k * 100).toFixed(0)}%
+                            {/* 2. Answer Accuracy */}
+                            <div className="bg-white rounded-lg p-3 border border-blue-100">
+                              <div className="text-gray-500 text-xs font-medium mb-2">Answer Accuracy</div>
+                              <div className="text-2xl font-bold text-blue-900">
+                                {((result.metrics.answer_quality?.faithfulness || 0) * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Relevant results</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Source groundedness</div>
                             </div>
                             
-                            <div className="bg-white rounded p-2 border border-blue-100">
-                              <div className="text-gray-500 text-[10px] font-medium mb-1">Context Coverage</div>
-                              <div className={`text-lg font-bold ${
-                                result.metrics.context_coverage >= 0.90 ? 'text-green-700' :
-                                result.metrics.context_coverage >= 0.80 ? 'text-yellow-600' :
-                                'text-red-600'
-                              }`}>
-                                {(result.metrics.context_coverage * 100).toFixed(0)}%
+                            {/* 3. Business Value */}
+                            <div className="bg-white rounded-lg p-3 border border-blue-100">
+                              <div className="text-gray-500 text-xs font-medium mb-2">Business Value</div>
+                              <div className="text-2xl font-bold text-blue-900">
+                                {((result.metrics.task_success?.task_success_rate || 0) * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Avg relevance normalized</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Task completion</div>
+                            </div>
+                            
+                            {/* 4. Cost Efficiency */}
+                            <div className="bg-white rounded-lg p-3 border border-blue-100">
+                              <div className="text-gray-500 text-xs font-medium mb-2">Cost Efficiency</div>
+                              <div className="text-2xl font-bold text-blue-900">
+                                ${(result.metrics.system_performance?.total_cost_usd || 0).toFixed(3)}
+                              </div>
+                              <div className="text-[10px] text-gray-500 mt-1">Per query cost</div>
                             </div>
                           </div>
-                          
-                          {/* Score Distribution */}
-                          <div className="mt-3 pt-3 border-t border-blue-200">
-                            <div className="text-[10px] text-gray-600 font-medium mb-2">Quality Distribution</div>
-                            <div className="flex items-center space-x-2 text-[10px]">
-                              <div className="flex items-center">
-                                <div className="w-2 h-2 rounded-full bg-green-500 mr-1"></div>
-                                <span className="text-gray-700">
-                                  {result.metrics.score_distribution?.excellent?.count || 0} Excellent
-                                </span>
-                              </div>
-                              <div className="flex items-center">
-                                <div className="w-2 h-2 rounded-full bg-blue-500 mr-1"></div>
-                                <span className="text-gray-700">
-                                  {result.metrics.score_distribution?.good?.count || 0} Good
-                                </span>
-                              </div>
-                              <div className="flex items-center">
-                                <div className="w-2 h-2 rounded-full bg-yellow-500 mr-1"></div>
-                                <span className="text-gray-700">
-                                  {result.metrics.score_distribution?.fair?.count || 0} Fair
-                                </span>
-                              </div>
-                              <div className="flex items-center">
-                                <div className="w-2 h-2 rounded-full bg-gray-400 mr-1"></div>
-                                <span className="text-gray-700">
-                                  {result.metrics.score_distribution?.poor?.count || 0} Poor
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                          
-                          {/* Document Diversity */}
-                          {result.metrics.document_diversity !== undefined && (
-                            <div className="mt-3 pt-3 border-t border-blue-200">
-                              <div className="text-[10px] text-gray-600 font-medium mb-2">Document Diversity</div>
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs text-gray-700">
-                                  Unique documents in results
-                                </span>
-                                <span className="text-sm font-bold text-blue-900">
-                                  {(result.metrics.document_diversity * 100).toFixed(0)}%
-                                </span>
-                              </div>
-                            </div>
-                          )}
                         </div>
                       )}
                       

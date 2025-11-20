@@ -1,9 +1,10 @@
-from fastapi import Query
+from fastapi import Query, WebSocket, WebSocketDisconnect
 import os
 import csv
 import io
 import json
 import re
+import asyncio
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta
 from collections import defaultdict
@@ -47,6 +48,38 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# WebSocket connection manager for log streaming
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: Dict[str, WebSocket] = {}
+    
+    async def connect(self, websocket: WebSocket, client_id: str):
+        await websocket.accept()
+        self.active_connections[client_id] = websocket
+        print(f"[WebSocket] Client {client_id} connected")
+    
+    def disconnect(self, client_id: str):
+        if client_id in self.active_connections:
+            del self.active_connections[client_id]
+            print(f"[WebSocket] Client {client_id} disconnected")
+    
+    async def send_log(self, client_id: str, log_data: Dict[str, Any]):
+        print(f"[ConnectionManager.send_log] Attempting to send to {client_id}")
+        print(f"[ConnectionManager.send_log] Log data: {log_data}")
+        
+        if client_id in self.active_connections:
+            try:
+                print(f"[ConnectionManager.send_log] Found connection, sending JSON")
+                await self.active_connections[client_id].send_json(log_data)
+                print(f"[ConnectionManager.send_log] Successfully sent to {client_id}")
+            except Exception as e:
+                print(f"[WebSocket] Error sending to {client_id}: {e}")
+                self.disconnect(client_id)
+        else:
+            print(f"[ConnectionManager.send_log] ERROR: {client_id} not in active connections")
+
+manager = ConnectionManager()
 
 # ============================================================================
 # GUARDRAILS: Input Validation, Rate Limiting, Query Sanitization
@@ -259,6 +292,8 @@ class WorkflowInfo(BaseModel):
 class WorkflowRunRequest(BaseModel):
     question: str
     top_k: Optional[int] = 5  # Return top 5 most relevant documents
+    client_id: Optional[str] = None  # Optional client_id for WebSocket log streaming
+    dataset_ids: Optional[List[str]] = None  # Optional list of dataset IDs for multi-namespace queries
     
     @validator('question')
     def validate_question(cls, v):
@@ -1205,32 +1240,100 @@ def _retrieve_detailed_contexts(dataset_id: str, question: str, top_k: int) -> L
     response_model=WorkflowRunResponse,
     summary="Run a workflow on a dataset",
 )
-def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, request: Request) -> WorkflowRunResponse:
+async def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, request: Request) -> WorkflowRunResponse:
+    # Extract client_id for WebSocket log streaming
+    client_id = req.client_id
+    
     # Apply guardrails to user query
     client_ip = request.client.host if request.client else "unknown"
     
+    # Emit log if WebSocket is connected
+    if client_id:
+        await emit_log(client_id, "INFO", "Applying security guardrails to query", {
+            "client_ip": client_ip,
+            "query_length": len(req.question)
+        })
+    
     try:
         sanitized_question = apply_guardrails(req.question, client_ip)
+        if client_id:
+            await emit_log(client_id, "INFO", "Query passed security validation", {
+                "sanitized": True
+            })
     except HTTPException as e:
+        if client_id:
+            await emit_log(client_id, "ERROR", f"Query blocked by guardrails: {e.detail}", {
+                "status_code": e.status_code
+            })
         # Re-raise guardrail exceptions
         raise e
     
     # Use sanitized question for processing
     req.question = sanitized_question
     
+    if client_id:
+        # Show if multiple datasets are being queried
+        dataset_info = f"Loading datasets: {', '.join(req.dataset_ids)}" if req.dataset_ids and len(req.dataset_ids) > 1 else f"Loading dataset: {dataset_id}"
+        await emit_log(client_id, "INFO", dataset_info, {
+            "workflow": workflow_id,
+            "dataset_ids_received": req.dataset_ids if req.dataset_ids else [dataset_id]
+        })
+    
     # Get dataset from real Pinecone namespaces (includes dynamic workflows)
     real_datasets = get_real_pinecone_namespaces()
     d = next((ds for ds in real_datasets if ds["id"] == dataset_id), None)
     
     if d is None:
+        if client_id:
+            await emit_log(client_id, "ERROR", f"Dataset not found: {dataset_id}")
         raise HTTPException(status_code=404, detail="Dataset not found")
     wf = next((w for w in d.get("workflows", []) if w["id"] == workflow_id), None)
     if wf is None:
+        if client_id:
+            await emit_log(client_id, "ERROR", f"Workflow not found: {workflow_id}")
         raise HTTPException(status_code=404, detail="Workflow not found")
+
+    # Handle multi-dataset queries
+    namespaces = []
+    dataset_titles = []
+    
+    if req.dataset_ids and len(req.dataset_ids) > 0:
+        # Multiple datasets specified
+        for ds_id in req.dataset_ids:
+            ds = next((ds for ds in real_datasets if ds["id"] == ds_id), None)
+            if ds:
+                namespaces.append(ds.get("namespace"))
+                dataset_titles.append(ds.get("title"))
+        
+        if not namespaces:
+            if client_id:
+                await emit_log(client_id, "ERROR", "No valid datasets found in dataset_ids")
+            raise HTTPException(status_code=404, detail="No valid datasets found")
+    else:
+        # Single dataset (backward compatibility)
+        namespaces = [d.get("namespace")]
+        dataset_titles = [d.get("title")]
+
+    if client_id:
+        if len(dataset_titles) > 1:
+            await emit_log(client_id, "INFO", f"Datasets loaded successfully: {', '.join(dataset_titles)}", {
+                "dataset_count": len(dataset_titles),
+                "datasets": ", ".join(dataset_titles),
+                "namespaces": ", ".join(namespaces),
+                "workflow": wf.get("title")
+            })
+        else:
+            await emit_log(client_id, "INFO", f"Dataset loaded successfully: {dataset_titles[0]}", {
+                "dataset": dataset_titles[0],
+                "namespace": namespaces[0],
+                "workflow": wf.get("title")
+            })
 
     # Use real agent orchestration
     pc = get_pinecone_client()
     if not pc:
+        if client_id:
+            await emit_log(client_id, "WARNING", "Pinecone unavailable, using fallback mode")
         # Fallback to old implementation if Pinecone not available
         detailed_contexts = _retrieve_detailed_contexts(dataset_id, req.question, req.top_k or 5)
         contexts = [ctx["text"] for ctx in detailed_contexts]
@@ -1263,43 +1366,90 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, req
         index_name = os.getenv("PINECONE_INDEX", "gpaas-index")
         use_swarm = os.getenv("USE_SWARM", "true").lower() == "true"
         
+        if client_id:
+            orchestration_type = "Swarm" if use_swarm else "Legacy"
+            await emit_log(client_id, "INFO", f"Initializing {orchestration_type} orchestrator", {
+                "workflow_id": workflow_id,
+                "index": index_name
+            })
+        
         if use_swarm:
             # Use Swarm orchestration
             print(f"[Swarm] Initializing Swarm orchestrator for workflow: {workflow_id}")
-            swarm_orchestrator = SwarmOrchestrator(pc, index_name)
             
-            # Prepare initial context
+            # Create a log callback function that emits logs for this client
+            async def log_callback(level: str, message: str, details: dict = None):
+                if client_id:
+                    await emit_log(client_id, level, message, details)
+            
+            swarm_orchestrator = SwarmOrchestrator(pc, index_name, log_callback=log_callback)
+            
+            # Prepare initial context with namespaces array for multi-dataset support
             context = {
                 "question": req.question,
-                "namespace": d.get("namespace"),
+                "namespace": namespaces[0] if len(namespaces) == 1 else None,  # For backward compatibility
+                "namespaces": namespaces,  # Support multiple namespaces
                 "top_k": req.top_k or 5,
                 "dataset_id": dataset_id,
-                "workflow_id": workflow_id
+                "workflow_id": workflow_id,
+                "client_id": client_id  # Pass client_id for logging
             }
             
-            # Run the workflow with Swarm plugins
-            result_context = swarm_orchestrator.run_workflow(workflow_id, context)
+            if client_id:
+                if len(namespaces) > 1:
+                    await emit_log(client_id, "INFO", f"Starting Swarm workflow execution across {len(namespaces)} namespaces", {
+                        "workflow": workflow_id,
+                        "namespaces": ", ".join(namespaces),
+                        "namespace_count": len(namespaces),
+                        "top_k": req.top_k or 5
+                    })
+                else:
+                    await emit_log(client_id, "INFO", "Starting Swarm workflow execution", {
+                        "workflow": workflow_id,
+                        "namespace": namespaces[0],
+                        "top_k": req.top_k or 5
+                    })
+            
+            # Run the workflow with Swarm plugins (now async)
+            result_context = await swarm_orchestrator.run_workflow(workflow_id, context)
             
         else:
             # Use legacy orchestration
             print(f"[Legacy] Using legacy orchestrator for workflow: {workflow_id}")
             orchestrator = WorkflowOrchestrator(pc, index_name)
             
-            # Prepare initial context
+            # Prepare initial context with namespaces array
             context = {
                 "question": req.question,
-                "namespace": d.get("namespace"),
+                "namespace": namespaces[0] if len(namespaces) == 1 else None,  # For backward compatibility
+                "namespaces": namespaces,  # Support multiple namespaces
                 "top_k": req.top_k or 5,
                 "dataset_id": dataset_id,
-                "workflow_id": workflow_id
+                "workflow_id": workflow_id,
+                "client_id": client_id  # Pass client_id for logging
             }
+            
+            if client_id:
+                await emit_log(client_id, "INFO", "Starting workflow execution", {
+                    "agents": wf.get("agents", []),
+                    "namespaces": namespaces,
+                    "namespace_count": len(namespaces),
+                    "top_k": req.top_k or 5
+                })
             
             # Run the workflow with real agents
             result_context = orchestrator.run_workflow(workflow_id, context)
         
         # Check for errors
         if result_context.get("error"):
+            if client_id:
+                await emit_log(client_id, "ERROR", f"Workflow execution failed: {result_context['error']}")
             raise HTTPException(status_code=500, detail=result_context["error"])
+        
+        if client_id:
+            await emit_log(client_id, "INFO", "Workflow execution completed successfully", {
+                "agents_executed": len(result_context.get("agent_execution", []))
+            })
         
         # Extract results
         answer = result_context.get("answer", "No answer generated")
@@ -1327,8 +1477,16 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, req
         if result_context.get("metrics"):
             # Use metrics from Swarm
             metrics = result_context["metrics"]
+            if client_id:
+                await emit_log(client_id, "INFO", "Evaluation metrics calculated", {
+                    "retrieval_quality": metrics.get("retrieval_quality", {}).get("grade"),
+                    "answer_quality": metrics.get("answer_quality", {}).get("grade"),
+                    "task_success": metrics.get("task_success", {}).get("grade")
+                })
         else:
             # Calculate evaluation metrics for legacy mode
+            if client_id:
+                await emit_log(client_id, "INFO", "Calculating retrieval metrics")
             metrics = _calculate_retrieval_metrics(sources_data, req.top_k or 5)
         
         # Convert sources to Source objects
@@ -1347,6 +1505,12 @@ def run_workflow(dataset_id: str, workflow_id: str, req: WorkflowRunRequest, req
             else:
                 # Already a Source object
                 sources.append(src)
+        
+        if client_id:
+            await emit_log(client_id, "INFO", "Query completed successfully", {
+                "sources_count": len(sources),
+                "answer_length": len(answer)
+            })
         
         # Ensure metrics is JSON serializable
         try:
@@ -1543,7 +1707,7 @@ def platform_assistant(req: PlatformAssistantRequest) -> PlatformAssistantRespon
         context_parts.append("     - Checks for citations, company names, numbers, dates in answer")
         context_parts.append("     - Realistic range: 68-88%")
         context_parts.append("     - Also tracks: completeness, relevance, citation quality")
-        context_parts.append("  3. Business Value (task_success_rate):")
+        context_parts.append("  3. Answer Utility (task_success_rate):")
         context_parts.append("     - Measures whether answer delivers actionable business insights")
         context_parts.append("     - Checks for actionable insights, specific data, contextual explanations")
         context_parts.append("     - Realistic range: 65-90%")
@@ -1996,4 +2160,80 @@ async def export_results(request: ExportRequest):
     except Exception as e:
         print(f"Export error: {e}")
         raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}")
+
+
+# ============================================================================
+# WebSocket Endpoint for Real-Time Log Streaming
+# ============================================================================
+
+@app.websocket("/ws/logs/{client_id}")
+async def websocket_logs(websocket: WebSocket, client_id: str):
+    """
+    WebSocket endpoint for streaming real-time agent execution logs.
+    
+    Frontend connects with a unique client_id (e.g., timestamp or UUID).
+    Backend sends log messages as JSON during workflow execution.
+    """
+    await manager.connect(websocket, client_id)
+    
+    # Send immediate test log to confirm connection works
+    await manager.send_log(client_id, {
+        "timestamp": datetime.utcnow().isoformat(),
+        "level": "INFO",
+        "message": "WebSocket connection established - backend is ready",
+        "details": {"client_id": client_id}
+    })
+    
+    try:
+        # Keep connection alive and handle any incoming messages
+        while True:
+            # Wait for messages from client (e.g., ping/pong)
+            data = await websocket.receive_text()
+            
+            # Echo back to confirm connection is alive
+            if data == "ping":
+                await websocket.send_json({
+                    "type": "pong",
+                    "timestamp": datetime.utcnow().isoformat()
+                })
+    
+    except WebSocketDisconnect:
+        manager.disconnect(client_id)
+        print(f"[WebSocket] Client {client_id} disconnected")
+    except Exception as e:
+        print(f"[WebSocket] Error for client {client_id}: {e}")
+        manager.disconnect(client_id)
+
+
+# Helper function to emit logs to WebSocket clients
+async def emit_log(client_id: str, log_level: str, message: str, details: Optional[Dict[str, Any]] = None):
+    """
+    Send a log message to a specific WebSocket client.
+    
+    Args:
+        client_id: Unique identifier for the WebSocket connection
+        log_level: Log level (INFO, DEBUG, WARNING, ERROR)
+        message: Log message
+        details: Optional additional details (e.g., agent name, metrics)
+    """
+    print(f"[emit_log] Called with client_id={client_id}, level={log_level}, message={message}")
+    print(f"[emit_log] Active connections: {list(manager.active_connections.keys())}")
+    
+    if client_id not in manager.active_connections:
+        print(f"[emit_log] WARNING: client_id {client_id} not in active connections")
+        return
+    
+    log_data = {
+        "timestamp": datetime.utcnow().isoformat(),
+        "level": log_level,
+        "message": message,
+        "details": details or {}
+    }
+    
+    try:
+        await manager.send_log(client_id, log_data)
+        print(f"[emit_log] Successfully sent log to {client_id}")
+    except Exception as e:
+        print(f"[emit_log] ERROR sending log: {e}")
+
 

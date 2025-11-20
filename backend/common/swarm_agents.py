@@ -13,7 +13,7 @@ This module wraps the detailed agents from agents.py with Swarm orchestration.
 import os
 import json
 import statistics
-from typing import List, Dict, Any, Optional, Callable
+from typing import List, Dict, Any, Optional, Callable, Union
 from swarm import Swarm, Agent
 from swarm.types import Response
 
@@ -36,10 +36,11 @@ class SwarmOrchestrator:
     This wraps the detailed agent implementations from agents.py with Swarm's function calling.
     """
     
-    def __init__(self, pinecone_client, index_name: str):
+    def __init__(self, pinecone_client, index_name: str, log_callback=None):
         self.pc = pinecone_client
         self.index_name = index_name
         self.client = Swarm()
+        self.log_callback = log_callback  # Async function to emit logs
         
         # Store context shared between agents
         self.context_store = {}
@@ -54,45 +55,68 @@ class SwarmOrchestrator:
         # Initialize comprehensive metrics evaluator
         self.metrics_evaluator = GPaaSMetricsEvaluator()
     
-    def _retrieve_documents(self, question: str, namespace: str, top_k: int = 10) -> Dict[str, Any]:
+    async def _emit_log(self, level: str, message: str, details: Dict[str, Any] = None):
+        """Helper to emit logs if callback is provided."""
+        if self.log_callback:
+            try:
+                await self.log_callback(level, message, details)
+            except Exception as e:
+                print(f"[Swarm] Error emitting log: {e}")
+    
+    def _retrieve_documents(self, question: str, namespace: Union[str, List[str]], top_k: int = 10) -> Dict[str, Any]:
         """
         Function for retrieving documents from Pinecone using DataRetrievalAgent from agents.py.
         This is called by the Data Retrieval Swarm Agent.
+        Supports both single namespace (string) and multiple namespaces (list).
         """
         print(f"[Swarm] Retrieving documents using DataRetrievalAgent...")
         
-        # Prepare context for the agent
-        context = {
-            "question": question,
-            "namespace": namespace,
-            "top_k": top_k
-        }
+        # Handle both single namespace and multiple namespaces
+        namespaces = namespace if isinstance(namespace, list) else [namespace]
         
-        # Execute the DataRetrievalAgent
-        result_context = self.data_retrieval_agent.execute(context)
+        all_retrieval_results = []
         
-        # Check for errors
-        if result_context.get("error"):
-            print(f"[Swarm] Retrieval error: {result_context['error']}")
-            return {"error": result_context["error"], "results": []}
+        # Query each namespace and merge results
+        for ns in namespaces:
+            print(f"[Swarm] Querying namespace: {ns}")
+            
+            # Prepare context for the agent
+            context = {
+                "question": question,
+                "namespace": ns,
+                "top_k": top_k
+            }
+            
+            # Execute the DataRetrievalAgent
+            result_context = self.data_retrieval_agent.execute(context)
+            
+            # Check for errors
+            if result_context.get("error"):
+                print(f"[Swarm] Retrieval error for namespace {ns}: {result_context['error']}")
+                continue
+            
+            # Get retrieval results for this namespace
+            retrieval_results = result_context.get("retrieval_results", [])
+            all_retrieval_results.extend(retrieval_results)
         
-        # Get retrieval results
-        retrieval_results = result_context.get("retrieval_results", [])
+        # Sort all results by score (descending) and take top_k
+        all_retrieval_results.sort(key=lambda x: x.get("score", 0), reverse=True)
+        all_retrieval_results = all_retrieval_results[:top_k]
         
         # Store in context for other agents
-        self.context_store['retrieval_results'] = retrieval_results
-        self.context_store['retrieval_count'] = len(retrieval_results)
+        self.context_store['retrieval_results'] = all_retrieval_results
+        self.context_store['retrieval_count'] = len(all_retrieval_results)
         
         # Calculate stats
-        if retrieval_results:
-            avg_score = sum(r.get("score", 0) for r in retrieval_results) / len(retrieval_results)
-            print(f"[Swarm] Retrieved {len(retrieval_results)} documents (avg score: {avg_score:.3f})")
+        if all_retrieval_results:
+            avg_score = sum(r.get("score", 0) for r in all_retrieval_results) / len(all_retrieval_results)
+            print(f"[Swarm] Retrieved {len(all_retrieval_results)} documents from {len(namespaces)} namespace(s) (avg score: {avg_score:.3f})")
         else:
-            print(f"[Swarm] No documents retrieved")
+            print(f"[Swarm] No documents retrieved from any namespace")
         
         return {
-            "results": retrieval_results,
-            "count": len(retrieval_results),
+            "results": all_retrieval_results,
+            "count": len(all_retrieval_results),
             "status": "success"
         }
     
@@ -101,7 +125,7 @@ class SwarmOrchestrator:
         Calculate comprehensive GPaaS evaluation metrics across 4 dimensions:
         1. Retrieval Quality
         2. Answer Quality  
-        3. Task Success (Business Value)
+        3. Task Success (Answer Utility & Actionability)
         4. System Performance (Latency + Cost)
         
         Returns realistic scores that reflect actual RAG system performance.
@@ -179,15 +203,19 @@ class SwarmOrchestrator:
     def create_data_retrieval_agent(self) -> Agent:
         """Create Swarm agent wrapper for data retrieval using DataRetrievalAgent from agents.py."""
         
-        def retrieve_docs(question: str, namespace: str, top_k: int = 10):
-            """Retrieve relevant documents from Pinecone."""
+        def retrieve_docs(question: str):
+            """Retrieve relevant documents from Pinecone using namespace(s) from context."""
+            # Get namespace from context store (supports both single and multiple)
+            namespace = self.context_store.get('namespace')
+            top_k = self.context_store.get('top_k', 10)
             return self._retrieve_documents(question, namespace, top_k)
         
         return Agent(
             name="Data Retrieval Specialist",
             instructions="""You are an expert in semantic search and information retrieval.
 Your role is to retrieve the most relevant document chunks from the vector database.
-You MUST use the retrieve_docs function to get documents.
+You MUST use the retrieve_docs function with the user's question to get documents.
+The namespace and top_k are already configured in the system context.
 After retrieval, summarize what you found and hand off to the Metrics Analyst.""",
             functions=[retrieve_docs]
         )
@@ -284,7 +312,7 @@ Your answer should be professional, evidence-based, and properly cited.
 DO NOT fabricate information - only use what was retrieved."""
         )
     
-    def run_workflow(self, workflow_type: str, context: Dict[str, Any]) -> Dict[str, Any]:
+    async def run_workflow(self, workflow_type: str, context: Dict[str, Any]) -> Dict[str, Any]:
         """
         Execute a complete workflow using Swarm orchestration.
         
@@ -299,21 +327,32 @@ DO NOT fabricate information - only use what was retrieved."""
         
         try:
             question = context.get("question")
+            # Support both single namespace and multiple namespaces
+            namespaces = context.get("namespaces")
             namespace = context.get("namespace")
+            
+            # Prefer namespaces array if available, otherwise use single namespace
+            if namespaces and len(namespaces) > 0:
+                namespace_to_use = namespaces  # Pass array for multi-namespace support
+            elif namespace:
+                namespace_to_use = namespace  # Single namespace for backward compatibility
+            else:
+                return {"error": "Missing namespace or namespaces"}
+            
             top_k = context.get("top_k", 10)
             
-            if not question or not namespace:
+            if not question or not namespace_to_use:
                 return {"error": "Missing question or namespace"}
             
             # Store in context for agent functions
             self.context_store['question'] = question
-            self.context_store['namespace'] = namespace
+            self.context_store['namespace'] = namespace_to_use
             self.context_store['top_k'] = top_k
             
             print(f"\n{'='*80}")
             print(f"Starting Swarm Workflow: {workflow_type}")
             print(f"Question: {question}")
-            print(f"Namespace: {namespace}")
+            print(f"Namespace(s): {namespace_to_use}")
             print(f"Top K: {top_k}")
             print(f"{'='*80}\n")
             
@@ -338,10 +377,20 @@ DO NOT fabricate information - only use what was retrieved."""
             
             # Step 1: Retrieval
             print("[Swarm] Step 1: Document Retrieval")
+            if isinstance(namespace_to_use, list) and len(namespace_to_use) > 1:
+                namespace_display = f"Querying {len(namespace_to_use)} namespaces: {', '.join(namespace_to_use)}"
+            else:
+                namespace_display = namespace_to_use if isinstance(namespace_to_use, str) else namespace_to_use[0]
+            
+            await self._emit_log("INFO", f"Step 1: Document Retrieval - {namespace_display}", {
+                "namespaces": namespace_to_use if isinstance(namespace_to_use, list) else [namespace_to_use],
+                "top_k": top_k
+            })
+            
             retrieval_start = time.time()
             retrieval_response = self.client.run(
                 agent=retrieval_agent,
-                messages=[{"role": "user", "content": f"Retrieve documents for: {question}\nNamespace: {namespace}\nTop K: {top_k}"}]
+                messages=[{"role": "user", "content": f"Retrieve documents for: {question}"}]
             )
             agent_timings['retrieval'] = time.time() - retrieval_start
             
@@ -350,6 +399,7 @@ DO NOT fabricate information - only use what was retrieved."""
             
             # Check if retrieval succeeded
             if not self.context_store.get('retrieval_results'):
+                await self._emit_log("ERROR", "Document retrieval failed", {"agent": "Data Retrieval Specialist"})
                 return {
                     "error": "Document retrieval failed",
                     "sources": [],
@@ -357,8 +407,23 @@ DO NOT fabricate information - only use what was retrieved."""
                     "agent_execution": [{"agent": "Data Retrieval Specialist", "status": "failed", "time_taken": agent_timings['retrieval']}]
                 }
             
+            # Log retrieval success
+            retrieval_count = len(self.context_store.get('retrieval_results', []))
+            avg_score = sum(r.get("score", 0) for r in self.context_store.get('retrieval_results', [])) / max(retrieval_count, 1)
+            await self._emit_log("INFO", f"Retrieved {retrieval_count} documents successfully", {
+                "count": retrieval_count,
+                "avg_score": round(avg_score, 3),
+                "time_taken": round(agent_timings['retrieval'], 2)
+            })
+            
             # Step 2: Domain Analysis
             print(f"\n[Swarm] Step 2: {workflow_type.replace('_', ' ').title()} Analysis")
+            workflow_display = "Risk Assessment" if workflow_type == "risk_assessment" else "Financial Analysis"
+            await self._emit_log("INFO", f"Step 2: {workflow_display} - Analyzing retrieved documents", {
+                "workflow": workflow_type,
+                "document_count": retrieval_count
+            })
+            
             domain_start = time.time()
             
             # Build context from retrieval results for domain analysis
@@ -376,8 +441,14 @@ DO NOT fabricate information - only use what was retrieved."""
             )
             agent_timings['domain'] = time.time() - domain_start
             
+            await self._emit_log("INFO", f"{workflow_display} completed", {
+                "time_taken": round(agent_timings['domain'], 2)
+            })
+            
             # Step 3: Synthesis
             print("\n[Swarm] Step 3: Answer Synthesis")
+            await self._emit_log("INFO", "Step 3: Answer Synthesis - Generating comprehensive response with citations")
+            
             synthesis_start = time.time()
             
             # Gather all context for synthesis
@@ -409,8 +480,15 @@ Source Documents (for citation):
             # Store answer in context for metrics calculation
             self.context_store['answer'] = answer
             
+            await self._emit_log("INFO", "Answer synthesis completed", {
+                "answer_length": len(answer),
+                "time_taken": round(agent_timings['synthesis'], 2)
+            })
+            
             # Step 4: Metrics Calculation (AFTER answer is generated)
             print("\n[Swarm] Step 4: Comprehensive Metrics Calculation")
+            await self._emit_log("INFO", "Step 4: Metrics Calculation - Evaluating quality and performance")
+            
             metrics_start = time.time()
             metrics_response = self.client.run(
                 agent=metrics_agent,
@@ -424,12 +502,24 @@ Source Documents (for citation):
             # Get final metrics
             metrics = self.context_store.get('metrics', {})
             
+            await self._emit_log("INFO", "Metrics calculation completed", {
+                "quality_grade": metrics.get('quality_grade', 'N/A'),
+                "time_taken": round(agent_timings['metrics'], 2)
+            })
+            
             print(f"\n{'='*80}")
             print(f"Swarm Workflow Completed")
             print(f"Answer length: {len(answer)} characters")
             print(f"Sources: {len(sources)}")
             print(f"Quality Grade: {metrics.get('quality_grade', 'N/A')}")
             print(f"{'='*80}\n")
+            
+            await self._emit_log("INFO", "Workflow completed successfully", {
+                "answer_length": len(answer),
+                "sources_count": len(sources),
+                "quality_grade": metrics.get('quality_grade', 'N/A'),
+                "total_time": round(sum(agent_timings.values()), 2)
+            })
             
             # Build response context with comprehensive metrics
             retrieval_quality = metrics.get('retrieval_quality', {})
@@ -501,7 +591,7 @@ Source Documents (for citation):
                         "tasks": [
                             "Evaluating retrieval quality (relevance, precision, recall)",
                             "Assessing answer quality (completeness, faithfulness, citations)",
-                            "Measuring task success (business value, user satisfaction)",
+                            "Measuring task success (answer quality, completeness)",
                             "Analyzing system performance (latency, cost, efficiency)"
                         ],
                         "details": {

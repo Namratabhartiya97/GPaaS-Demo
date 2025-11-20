@@ -12,3 +12,4 @@ sec-edgar-downloader>=5.0.0
 git+https://github.com/openai/swarm.git
 ragas>=0.1.0
 datasets>=2.14.0
+websockets>=12.0

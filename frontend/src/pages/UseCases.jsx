@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
@@ -10,7 +10,7 @@ function UseCases() {
   const location = useLocation();
   const { currentUser } = useUser();
   const [datasets, setDatasets] = useState([]);
-  const [selectedDataset, setSelectedDataset] = useState(null);
+  const [selectedDatasets, setSelectedDatasets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [workflows, setWorkflows] = useState([]);
@@ -22,6 +22,23 @@ function UseCases() {
   const [queryLoading, setQueryLoading] = useState(false);
   const [agentProgress, setAgentProgress] = useState([]);
   const [currentAgentIndex, setCurrentAgentIndex] = useState(-1);
+  
+  // Real-time execution logs
+  const [executionLogs, setExecutionLogs] = useState([]);
+  const [wsConnection, setWsConnection] = useState(null);
+  const logsEndRef = useRef(null);
+  
+  // Log viewer state (keeping for backward compatibility but not showing separate modal)
+  const [showLogViewer, setShowLogViewer] = useState(false);
+  const [logViewerClientId, setLogViewerClientId] = useState(null);
+  const [logViewerWorkflowName, setLogViewerWorkflowName] = useState('');
+
+  // Auto-scroll logs to bottom
+  useEffect(() => {
+    if (logsEndRef.current && queryLoading) {
+      logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [executionLogs, queryLoading]);
 
   // Restore query results when returning from Tools page
   useEffect(() => {
@@ -112,6 +129,38 @@ function UseCases() {
     }
   };
 
+  // Generate cross-company sample questions when multiple datasets are selected
+  const getCrossCompanyQuestions = (workflow_id, datasets) => {
+    if (datasets.length <= 1) return null;
+    
+    // Get company names from datasets
+    const companyNames = datasets.map(ds => {
+      // Extract company name from title (e.g., "SEC Filings - Microsoft Corp." -> "Microsoft")
+      const match = ds.title.match(/SEC Filings - (.+?)(?:\s+(?:Inc\.|Corp\.|LLC))?$/);
+      return match ? match[1] : ds.title;
+    });
+    
+    const companies = companyNames.join(' and ');
+    
+    if (workflow_id === 'financial_analysis') {
+      return [
+        `Compare ${companies}'s revenue growth and profitability trends in 2024`,
+        `What are ${companies}'s AI-related investments mentioned in recent filings?`,
+        `Compare ${companies}'s operating margins and cash flow positions`,
+        `How do ${companies}'s strategic initiatives differ in their latest 10-K filings?`
+      ];
+    } else if (workflow_id === 'risk_assessment') {
+      return [
+        `Compare the key risks identified by ${companies} in their recent SEC filings`,
+        `How do ${companies} address supply chain and operational risks differently?`,
+        `What regulatory and compliance risks are common between ${companies}?`,
+        `Compare ${companies}'s approaches to managing geopolitical risks`
+      ];
+    }
+    
+    return null;
+  };
+
   // Available workflows based on dataset type
   const getWorkflowsForDataset = (dataset) => {
     if (!dataset) return [];
@@ -181,14 +230,22 @@ function UseCases() {
     fetchAll();
   }, []);
 
-  // When datasetId param changes, set selected dataset and workflows
+  // When datasetId param changes, set selected datasets and workflows
   useEffect(() => {
     if (!datasets.length) return;
-    const ds = datasets.find(d => d.id === datasetId) || datasets[0];
-    console.log('Selected dataset:', ds);
-    console.log('Dataset ID from params:', datasetId);
-    setSelectedDataset(ds);
-    setWorkflows(getWorkflowsForDataset(ds));
+    
+    if (datasetId) {
+      const ds = datasets.find(d => d.id === datasetId);
+      if (ds) {
+        setSelectedDatasets([ds]);
+        setWorkflows(getWorkflowsForDataset(ds));
+      }
+    } else {
+      // If no datasetId in URL, default to first dataset
+      setSelectedDatasets([datasets[0]]);
+      setWorkflows(getWorkflowsForDataset(datasets[0]));
+    }
+    
     setSelectedWorkflowId(null);
     setUserQuery('');
   }, [datasetId, datasets]);
@@ -217,17 +274,202 @@ function UseCases() {
       return;
     }
     
-    if (!selectedWorkflowId || !selectedDataset) {
-      alert('Please select a dataset and workflow');
+    if (!selectedWorkflowId || selectedDatasets.length === 0) {
+      alert('Please select at least one dataset and a workflow');
       return;
     }
     
     setQueryLoading(true);
     setResult(null);
     setShowModal(true);
+    setExecutionLogs([]); // Clear previous logs
 
     const workflow = workflows.find(w => w.id === selectedWorkflowId);
     setActiveWorkflow(workflow);
+    
+    // Generate unique client_id for log streaming
+    const clientId = `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    setLogViewerClientId(clientId);
+    setLogViewerWorkflowName(workflow?.title || 'Workflow');
+    
+    // Establish WebSocket connection for real-time logs
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    // In local dev, connect to backend on port 8005; in AWS, use load balancer
+    const isLocalDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const wsUrl = isLocalDev 
+      ? `${protocol}//${window.location.hostname}:8005/ws/logs/${clientId}`
+      : `${protocol}//${window.location.host}/ws/logs/${clientId}`;
+    
+    console.log('[WebSocket] Connecting to:', wsUrl);
+    const ws = new WebSocket(wsUrl);
+    setWsConnection(ws);
+    
+    // Create a promise that resolves when WebSocket is connected
+    const wsConnected = new Promise((resolve, reject) => {
+      ws.onopen = () => {
+        console.log('[WebSocket] Connected for real-time logs');
+        setExecutionLogs(prev => {
+          const newLogs = [...prev, {
+            timestamp: new Date().toISOString(),
+            level: 'INFO',
+            message: 'Connected to workflow execution'
+          }];
+          console.log('[WebSocket] Updated logs:', newLogs);
+          return newLogs;
+        });
+        resolve();
+      };
+      
+      ws.onerror = (error) => {
+        console.error('[WebSocket] Connection error:', error);
+        reject(error);
+      };
+      
+      // Timeout after 5 seconds
+      setTimeout(() => reject(new Error('WebSocket connection timeout')), 5000);
+    });
+    
+    ws.onmessage = (event) => {
+      try {
+        const logData = JSON.parse(event.data);
+        console.log('[WebSocket] Received log:', logData);
+        if (logData.type === 'pong') return; // Ignore pong messages
+        
+        // Update logs
+        setExecutionLogs(prev => {
+          const newLogs = [...prev, logData];
+          console.log('[WebSocket] Updated logs count:', newLogs.length);
+          return newLogs;
+        });
+        
+        // Update agent progress based on log messages
+        const message = logData.message || '';
+        
+        // Define tasks for each agent step
+        const agentTasks = {
+          0: [ // Data Retrieval Specialist
+            'Embedding user query with OpenAI text-embedding-ada-002',
+            'Querying Pinecone vector database',
+            'Calculating relevance scores',
+            'Ranking and retrieving top documents'
+          ],
+          1: [ // Domain Analyst
+            'Analyzing retrieved documents',
+            'Extracting key insights',
+            'Identifying trends and patterns',
+            'Preparing analysis for synthesis'
+          ],
+          2: [ // Research Synthesizer
+            'Integrating insights from previous agents',
+            'Structuring comprehensive answer',
+            'Adding inline source citations',
+            'Validating answer completeness'
+          ],
+          3: [ // Metrics Analyst
+            'Evaluating retrieval quality',
+            'Assessing answer quality',
+            'Measuring task completion',
+            'Analyzing system performance'
+          ]
+        };
+        
+        // Helper to animate tasks for an agent
+        const animateAgentTasks = (agentIndex, tasks) => {
+          let taskIndex = 0;
+          const intervalId = setInterval(() => {
+            if (taskIndex < tasks.length) {
+              setAgentProgress(prev => prev.map((agent, idx) => 
+                idx === agentIndex 
+                  ? { ...agent, currentTaskIndex: taskIndex, currentTaskMessage: tasks[taskIndex] }
+                  : agent
+              ));
+              taskIndex++;
+            } else {
+              clearInterval(intervalId);
+            }
+          }, 800); // Cycle through tasks every 800ms
+          
+          // Store interval ID to clear later
+          return intervalId;
+        };
+        
+        if (message.includes('Step 1') || message.includes('Document Retrieval')) {
+          setCurrentAgentIndex(0);
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === 0 
+              ? { ...agent, status: 'running', message: 'Embedding query and searching Pinecone vector database...', tasks: agentTasks[0] } 
+              : agent
+          ));
+          // Start animating tasks
+          animateAgentTasks(0, agentTasks[0]);
+        } else if (message.includes('Retrieved') && message.includes('documents successfully')) {
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === 0 
+              ? { ...agent, status: 'completed', message: logData.message, currentTaskIndex: undefined, currentTaskMessage: undefined } 
+              : agent
+          ));
+        } else if (message.includes('Step 2') || (message.includes('Analysis') && !message.includes('completed'))) {
+          setCurrentAgentIndex(1);
+          setAgentProgress(prev => prev.map((agent, idx) => {
+            if (idx === 0) return { ...agent, status: 'completed', currentTaskIndex: undefined };
+            if (idx === 1) return { ...agent, status: 'running', message: 'Analyzing retrieved documents...', tasks: agentTasks[1] };
+            return agent;
+          }));
+          // Start animating tasks
+          animateAgentTasks(1, agentTasks[1]);
+        } else if (message.includes('Analysis completed') || message.includes('Assessment completed')) {
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === 1 
+              ? { ...agent, status: 'completed', message: logData.message, currentTaskIndex: undefined, currentTaskMessage: undefined } 
+              : agent
+          ));
+        } else if (message.includes('Step 3') || message.includes('Synthesis')) {
+          setCurrentAgentIndex(2);
+          setAgentProgress(prev => prev.map((agent, idx) => {
+            if (idx === 0 || idx === 1) return { ...agent, status: 'completed', currentTaskIndex: undefined };
+            if (idx === 2) return { ...agent, status: 'running', message: 'Generating comprehensive response with citations...', tasks: agentTasks[2] };
+            return agent;
+          }));
+          // Start animating tasks
+          animateAgentTasks(2, agentTasks[2]);
+        } else if (message.includes('synthesis completed')) {
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === 2 
+              ? { ...agent, status: 'completed', message: logData.message, currentTaskIndex: undefined, currentTaskMessage: undefined } 
+              : agent
+          ));
+        } else if (message.includes('Step 4') || message.includes('Metrics')) {
+          setCurrentAgentIndex(3);
+          setAgentProgress(prev => prev.map((agent, idx) => {
+            if (idx < 3) return { ...agent, status: 'completed', currentTaskIndex: undefined };
+            if (idx === 3) return { ...agent, status: 'running', message: 'Evaluating quality and performance...', tasks: agentTasks[3] };
+            return agent;
+          }));
+          // Start animating tasks
+          animateAgentTasks(3, agentTasks[3]);
+        } else if (message.includes('Metrics calculation completed')) {
+          setAgentProgress(prev => prev.map((agent, idx) => 
+            idx === 3 
+              ? { ...agent, status: 'completed', message: logData.message, currentTaskIndex: undefined, currentTaskMessage: undefined } 
+              : agent
+          ));
+        } else if (message.includes('Workflow completed successfully')) {
+          setCurrentAgentIndex(3);
+          setAgentProgress(prev => prev.map(agent => ({ ...agent, status: 'completed', currentTaskIndex: undefined, currentTaskMessage: undefined })));
+        }
+      } catch (error) {
+        console.error('[WebSocket] Error parsing log:', error);
+      }
+    };
+    
+    ws.onclose = () => {
+      console.log('[WebSocket] Disconnected');
+      setExecutionLogs(prev => [...prev, {
+        timestamp: new Date().toISOString(),
+        level: 'INFO',
+        message: 'Disconnected from workflow execution'
+      }]);
+    };
     
     // Initialize agent progress - updated order: Retrieval → Domain → Synthesis → Metrics
     const initialAgents = [
@@ -240,18 +482,24 @@ function UseCases() {
     setCurrentAgentIndex(-1);
 
     try {
-      // Show first agent as running immediately
-      setCurrentAgentIndex(0);
-      setAgentProgress(prev => prev.map((agent, idx) => 
-        idx === 0 ? { ...agent, status: 'running', message: 'Searching Pinecone vector database...' } : agent
-      ));
+      // Wait for WebSocket to connect before sending API request
+      await wsConnected;
+      console.log('[WebSocket] Connection established, sending API request');
+      
+      // Don't set agent progress here - it will be updated via WebSocket logs in real-time
 
-      // Make API call to backend
-      const response = await fetch(`/workflows/${selectedDataset.id}/${selectedWorkflowId}`, {
+      // Make API call to backend with client_id for log streaming
+      // If multiple datasets selected, use first one for the URL but send all in the request body
+      const primaryDatasetId = selectedDatasets[0].id;
+      const allDatasetIds = selectedDatasets.map(ds => ds.id);
+      
+      const response = await fetch(`/workflows/${primaryDatasetId}/${selectedWorkflowId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          question: question
+          question: question,
+          client_id: clientId,  // Pass client_id to backend
+          dataset_ids: allDatasetIds  // Pass all selected dataset IDs
         })
       });
       
@@ -273,89 +521,54 @@ function UseCases() {
       
       const data = await response.json();
       
-      // Use real agent execution data from backend if available
+      // Use real agent execution data to show detailed tasks after workflow completes
       if (data.agent_execution && Array.isArray(data.agent_execution)) {
         console.log('[DEBUG] Using real agent execution data from backend:', data.agent_execution);
-        console.log('[DEBUG] Agent 1 tasks:', data.agent_execution[0]?.tasks);
-        console.log('[DEBUG] Agent 1 time:', data.agent_execution[0]?.time_taken);
         
         // Map backend agent data to frontend format with tasks and timing
-        const realAgentProgress = data.agent_execution.map((agentExec, idx) => {
-          console.log(`[DEBUG] Mapping agent ${idx}:`, {
-            name: agentExec.agent,
-            tasks: agentExec.tasks,
-            time_taken: agentExec.time_taken
-          });
-          
-          return {
-            name: agentExec.agent,
-            status: agentExec.status || 'completed',
-            message: getAgentMessageFromDetails(agentExec.agent, agentExec.details, agentExec.status),
-            details: agentExec.details,
-            tasks: agentExec.tasks || [],
-            time_taken: agentExec.time_taken || null
-          };
-        });
+        const realAgentProgress = data.agent_execution.map((agentExec) => ({
+          name: agentExec.agent,
+          status: 'completed',
+          message: getAgentMessageFromDetails(agentExec.agent, agentExec.details, agentExec.status),
+          details: agentExec.details,
+          tasks: agentExec.tasks || [],
+          time_taken: agentExec.time_taken || null
+        }));
         
-        console.log('[DEBUG] Mapped agent progress:', realAgentProgress);
+        // Small delay before showing task details
+        await new Promise(resolve => setTimeout(resolve, 500));
         
-        // Small delay before starting animation to let modal render
-        await new Promise(resolve => setTimeout(resolve, 300));
-        
-        // Animate through the agents sequentially with task progression
+        // Animate through tasks for each agent to show what was done
         for (let i = 0; i < realAgentProgress.length; i++) {
           const currentAgent = realAgentProgress[i];
-          setCurrentAgentIndex(i);
-          
-          console.log(`[DEBUG] Animating agent ${i}:`, currentAgent.name, 'Tasks:', currentAgent.tasks?.length);
           
           // If agent has tasks, animate through them
           if (currentAgent.tasks && currentAgent.tasks.length > 0) {
             for (let taskIdx = 0; taskIdx < currentAgent.tasks.length; taskIdx++) {
-              console.log(`[DEBUG] Task ${taskIdx}:`, currentAgent.tasks[taskIdx]);
-              
-              // Show current task as active
+              // Show current task
               setAgentProgress(realAgentProgress.map((agent, idx) => {
-                if (idx < i) return { ...agent, status: 'completed' };
+                if (idx < i) return agent;
                 if (idx === i) return { 
                   ...agent, 
-                  status: 'running', 
                   currentTaskIndex: taskIdx,
                   currentTaskMessage: agent.tasks[taskIdx]
                 };
-                return { ...agent, status: 'pending' };
+                return agent;
               }));
               
-              // Pause for each task - slower for better visibility
-              await new Promise(resolve => setTimeout(resolve, 1200));
+              // Pause for each task
+              await new Promise(resolve => setTimeout(resolve, 800));
             }
           }
           
-          // Mark agent as completed
+          // Mark tasks as shown
           setAgentProgress(realAgentProgress.map((agent, idx) => 
-            idx <= i ? { ...agent, status: 'completed', currentTaskIndex: undefined } : { ...agent, status: 'pending' }
-          ));
-          
-          // Pause between agents
-          if (i < realAgentProgress.length - 1) {
-            await new Promise(resolve => setTimeout(resolve, 800));
-          }
-        }
-      } else {
-        // Fallback: simulate agents if backend doesn't provide execution data
-        const agents = workflow?.agents || initialAgents.map(a => a.name);
-        for (let i = 0; i < agents.length; i++) {
-          setCurrentAgentIndex(i);
-          setAgentProgress(prev => prev.map((agent, idx) => 
-            idx === i ? { ...agent, status: 'running', message: getAgentMessage(agent.name, 'running') } : agent
-          ));
-          
-          await new Promise(resolve => setTimeout(resolve, 800));
-          
-          setAgentProgress(prev => prev.map((agent, idx) => 
-            idx === i ? { ...agent, status: 'completed', message: getAgentMessage(agent.name, 'completed') } : agent
+            idx <= i ? { ...agent, currentTaskIndex: undefined } : agent
           ));
         }
+        
+        // Set final state with all agents completed
+        setAgentProgress(realAgentProgress);
       }
       
       const queryResult = {
@@ -401,6 +614,11 @@ function UseCases() {
     } finally {
       setQueryLoading(false);
       setCurrentAgentIndex(-1);
+      
+      // Close WebSocket connection
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
     }
   };
 
@@ -518,7 +736,7 @@ function UseCases() {
       </div>
     );
   }
-  if (!selectedDataset) {
+  if (selectedDatasets.length === 0) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
         <div className="text-center">
@@ -550,39 +768,69 @@ function UseCases() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4V7M4 7c0 2.21 3.79 4 8.5 4s8.5-1.79 8.5-4M4 7c0-2.21 3.79-4 8.5-4s8.5 1.79 8.5 4" />
                 </svg>
               </div>
-              <h3 className="text-2xl font-semibold text-blue-900">Select Dataset</h3>
+              <div>
+                <h3 className="text-2xl font-semibold text-blue-900">Select Datasets</h3>
+                <p className="text-sm text-gray-600 mt-1">Select one or more datasets for cross-company analysis</p>
+              </div>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {datasets.map(ds => (
-                <div
-                  key={ds.id}
-                  onClick={() => navigate(`/use-cases/${ds.id}`)}
-                  className={`group cursor-pointer bg-white shadow-lg hover:shadow-xl rounded-xl p-4 border transition-all duration-300 hover:-translate-y-1 ${
-                    ds.id === selectedDataset?.id 
-                      ? 'border-blue-400 ring-2 ring-blue-400/30 bg-blue-50' 
-                      : 'border-gray-200 hover:border-blue-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="font-semibold text-blue-900 group-hover:text-blue-600 transition-colors duration-300">
-                      {ds.title}
-                    </h4>
-                    {ds.id === selectedDataset?.id && (
-                      <div className="w-3 h-3 bg-blue-500 rounded-full animate-pulse"></div>
-                    )}
+              {datasets.map(ds => {
+                const isSelected = selectedDatasets.some(selected => selected.id === ds.id);
+                
+                return (
+                  <div
+                    key={ds.id}
+                    onClick={() => {
+                      if (isSelected) {
+                        // Deselect if already selected (but keep at least one selected)
+                        if (selectedDatasets.length > 1) {
+                          const remaining = selectedDatasets.filter(d => d.id !== ds.id);
+                          setSelectedDatasets(remaining);
+                          // Update workflows based on first remaining dataset
+                          setWorkflows(getWorkflowsForDataset(remaining[0]));
+                        }
+                      } else {
+                        // Add to selection
+                        const newSelection = [...selectedDatasets, ds];
+                        setSelectedDatasets(newSelection);
+                        // Update workflows based on first dataset
+                        setWorkflows(getWorkflowsForDataset(newSelection[0]));
+                      }
+                      // Don't navigate - keep multi-selection in state only
+                      // This prevents the useEffect from resetting the selection
+                    }}
+                    className={`group cursor-pointer bg-white shadow-lg hover:shadow-xl rounded-xl p-4 border transition-all duration-300 hover:-translate-y-1 ${
+                      isSelected
+                        ? 'border-blue-400 ring-2 ring-blue-400/30 bg-blue-50' 
+                        : 'border-gray-200 hover:border-blue-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="font-semibold text-blue-900 group-hover:text-blue-600 transition-colors duration-300">
+                        {ds.title}
+                      </h4>
+                      {isSelected && (
+                        <div className="flex items-center gap-2">
+                          <svg className="w-5 h-5 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
+                            <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                          </svg>
+                          <div className="w-3 h-3 bg-blue-500 rounded-full animate-pulse"></div>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-sm text-gray-600">{ds.category}</p>
+                    <div className="mt-2 text-xs text-gray-500">
+                      {ds.vectors ? ds.vectors.toLocaleString() : '0'} vectors
+                    </div>
                   </div>
-                  <p className="text-sm text-gray-600">{ds.category}</p>
-                  <div className="mt-2 text-xs text-gray-500">
-                    {ds.vectors ? ds.vectors.toLocaleString() : '0'} vectors
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
-          {/* Available workflows for selected dataset */}
-          {selectedDataset && (
+          {/* Available workflows for selected datasets */}
+          {selectedDatasets.length > 0 && (
             <div className="bg-white/80 backdrop-blur-sm shadow-xl rounded-2xl p-8 border border-white/20">
               <div className="flex items-center mb-6">
                 <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center mr-4">
@@ -592,7 +840,12 @@ function UseCases() {
                 </div>
                 <div>
                   <h3 className="text-2xl font-semibold text-blue-900">Available Use Cases</h3>
-                  <p className="text-gray-600">for {selectedDataset.title}</p>
+                  <p className="text-gray-600">
+                    for {selectedDatasets.length === 1 
+                      ? selectedDatasets[0].title 
+                      : `${selectedDatasets.length} datasets: ${selectedDatasets.map(d => d.title).join(', ')}`
+                    }
+                  </p>
                 </div>
               </div>
               
@@ -632,13 +885,20 @@ function UseCases() {
                 let workflowSamples = [];
                 const workflowQuestions = sampleQuestions[workflow.id];
                 
-                if (workflowQuestions) {
+                // Check if multiple datasets are selected for cross-company questions
+                if (selectedDatasets.length > 1) {
+                  const crossCompanyQuestions = getCrossCompanyQuestions(workflow.id, selectedDatasets);
+                  if (crossCompanyQuestions) {
+                    workflowSamples = crossCompanyQuestions;
+                  }
+                } else if (workflowQuestions) {
                   if (Array.isArray(workflowQuestions)) {
                     // Simple array for research_synthesis
                     workflowSamples = workflowQuestions;
                   } else {
                     // Object with dataset-specific questions
-                    workflowSamples = workflowQuestions[selectedDataset?.id] || 
+                    // Use first selected dataset for sample questions
+                    workflowSamples = workflowQuestions[selectedDatasets[0]?.id] || 
                                      workflowQuestions['default'] || 
                                      [];
                   }
@@ -662,7 +922,16 @@ function UseCases() {
                     
                     <div className="flex flex-col gap-6">
                       <div className="bg-blue-50 rounded-xl p-4 border border-blue-200">
-                        <h4 className="text-lg font-semibold text-blue-900 mb-4">Sample Questions</h4>
+                        <div className="flex items-center justify-between mb-4">
+                          <h4 className="text-lg font-semibold text-blue-900">
+                            {selectedDatasets.length > 1 ? 'Cross-Company Comparison Questions' : 'Sample Questions'}
+                          </h4>
+                          {selectedDatasets.length > 1 && (
+                            <span className="text-xs bg-blue-200 text-blue-800 px-2 py-1 rounded-full">
+                              {selectedDatasets.length} datasets
+                            </span>
+                          )}
+                        </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           {workflowSamples.map((question, idx) => (
                             <button
@@ -755,7 +1024,7 @@ function UseCases() {
                       <button
                         onClick={() => runQuery()}
                         disabled={!userQuery.trim() || queryLoading}
-                        className="px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-0.5"
+                        className="w-full px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-0.5"
                       >
                         {queryLoading ? (
                           <div className="flex items-center justify-center">
@@ -914,6 +1183,51 @@ function UseCases() {
                       )})}
                     </div>
                   </div>
+                  
+                  {/* Execution Logs Section - Always show during execution */}
+                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 max-h-64 overflow-y-auto">
+                    <h4 className="font-semibold text-blue-900 mb-3 flex items-center sticky top-0 bg-blue-50 pb-2">
+                      <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      Execution Logs {executionLogs.length > 0 && `(${executionLogs.length})`}
+                    </h4>
+                    <div className="space-y-1 font-mono text-xs">
+                      {executionLogs.length === 0 ? (
+                        <div className="text-gray-500 italic py-2">
+                          Waiting for logs from backend...
+                        </div>
+                      ) : (
+                        executionLogs.map((log, index) => {
+                          const timestamp = new Date(log.timestamp).toLocaleTimeString('en-US', {
+                            hour12: false,
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                            fractionalSecondDigits: 3
+                          });
+                          
+                          const levelColor = {
+                            'ERROR': 'text-red-700 bg-red-100',
+                            'WARNING': 'text-yellow-800 bg-yellow-100',
+                            'DEBUG': 'text-gray-600 bg-gray-100',
+                            'INFO': 'text-blue-700 bg-blue-100'
+                          }[log.level] || 'text-gray-700 bg-gray-100';
+                          
+                          return (
+                            <div key={index} className="text-gray-800 hover:bg-blue-100 p-2 rounded transition-colors border-l-2 border-blue-300">
+                              <span className="text-gray-500 font-semibold">[{timestamp}]</span>
+                              {' '}
+                              <span className={`font-bold px-2 py-0.5 rounded ${levelColor}`}>{log.level}</span>
+                              {': '}
+                              <span className="text-gray-900">{log.message}</span>
+                            </div>
+                          );
+                        })
+                      )}
+                      <div ref={logsEndRef} />
+                    </div>
+                  </div>
                 </div>
               ) : result ? (
                 <div className="space-y-6">
@@ -1036,7 +1350,7 @@ function UseCases() {
                                           state: {
                                             tool: 'summarization',
                                             docId: src.document_id,
-                                            datasetId: selectedDataset?.id,
+                                            datasetId: selectedDatasets[0]?.id,
                                             allSources: result.sources
                                           }
                                         });
@@ -1115,38 +1429,38 @@ function UseCases() {
                             Top 4 Evaluation Metrics
                           </div>
                           <div className="grid grid-cols-4 gap-4">
-                            {/* 1. Retrieval Quality */}
+                            {/* 1. Retrieval Quality (Recall@K / MRR / Precision@K) */}
                             <div className="bg-white rounded-lg p-3 border border-blue-100">
                               <div className="text-gray-500 text-xs font-medium mb-2">Retrieval Quality</div>
                               <div className="text-2xl font-bold text-blue-900">
                                 {((result.metrics.retrieval_quality?.avg_relevance_score || 0) * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Vector search accuracy</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Avg relevance score</div>
                             </div>
                             
-                            {/* 2. Answer Accuracy */}
+                            {/* 2. Answer Groundedness / Faithfulness */}
                             <div className="bg-white rounded-lg p-3 border border-blue-100">
-                              <div className="text-gray-500 text-xs font-medium mb-2">Answer Accuracy</div>
+                              <div className="text-gray-500 text-xs font-medium mb-2">Answer Groundedness</div>
                               <div className="text-2xl font-bold text-blue-900">
                                 {((result.metrics.answer_quality?.faithfulness || 0) * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Source groundedness</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Faithfulness score</div>
                             </div>
                             
-                            {/* 3. Business Value */}
+                            {/* 3. Answer Quality (Relevance / Correctness / Coherence) */}
                             <div className="bg-white rounded-lg p-3 border border-blue-100">
-                              <div className="text-gray-500 text-xs font-medium mb-2">Business Value</div>
+                              <div className="text-gray-500 text-xs font-medium mb-2">Answer Quality</div>
                               <div className="text-2xl font-bold text-blue-900">
                                 {((result.metrics.task_success?.task_success_rate || 0) * 100).toFixed(0)}%
                               </div>
-                              <div className="text-[10px] text-gray-500 mt-1">Task completion</div>
+                              <div className="text-[10px] text-gray-500 mt-1">Relevance & correctness</div>
                             </div>
                             
                             {/* 4. Cost Efficiency */}
                             <div className="bg-white rounded-lg p-3 border border-blue-100">
                               <div className="text-gray-500 text-xs font-medium mb-2">Cost Efficiency</div>
                               <div className="text-2xl font-bold text-blue-900">
-                                ${(result.metrics.system_performance?.total_cost_usd || 0).toFixed(3)}
+                                ${(result.metrics.system_performance?.total_cost_usd || 0).toFixed(4)}
                               </div>
                               <div className="text-[10px] text-gray-500 mt-1">Per query cost</div>
                             </div>
@@ -1195,7 +1509,7 @@ function UseCases() {
                       <div className="grid grid-cols-2 gap-y-4 text-sm">
                         <div>
                           <div className="text-gray-500 font-medium mb-1">Query ID</div>
-                          <div className="text-blue-900 font-mono">Q-{Date.now().toString().slice(-6)}-{selectedDataset?.id?.toUpperCase().slice(0, 4)}-REV</div>
+                          <div className="text-blue-900 font-mono">Q-{Date.now().toString().slice(-6)}-{selectedDatasets[0]?.id?.toUpperCase().slice(0, 4) || 'MULT'}-REV</div>
                         </div>
                         <div>
                           <div className="text-gray-500 font-medium mb-1">User</div>
@@ -1211,7 +1525,12 @@ function UseCases() {
                         </div>
                         <div>
                           <div className="text-gray-500 font-medium mb-1">Namespaces Queried</div>
-                          <div className="text-blue-900 font-semibold">{selectedDataset?.title || selectedDataset?.id || 'NVDA'}</div>
+                          <div className="text-blue-900 font-semibold">
+                            {selectedDatasets.length === 1 
+                              ? (selectedDatasets[0]?.title || selectedDatasets[0]?.id) 
+                              : `${selectedDatasets.length} datasets: ${selectedDatasets.map(d => d.title || d.id).join(', ')}`
+                            }
+                          </div>
                         </div>
                         <div>
                           <div className="text-gray-500 font-medium mb-1">Workflow</div>

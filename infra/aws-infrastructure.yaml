@@ -395,6 +395,20 @@ Resources:
       ListenerArn: !Ref ALBListener
       Priority: 3
 
+  # WebSocket route for real-time logs
+  WebSocketListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref QueryServiceTargetGroup
+      Conditions:
+        - Field: path-pattern
+          Values:
+            - '/ws/*'
+      ListenerArn: !Ref ALBListener
+      Priority: 4
+
   # ECS Cluster
   ECSCluster:
     Type: AWS::ECS::Cluster

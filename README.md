@@ -6,11 +6,11 @@ A demo platform showcasing enterprise Generative AI implementation with OpenAI, 
 
 This platform demonstrates enterprise-grade GenAI capabilities:
 
-- **Real Financial Data**: SEC 10-K filings from 5 companies (AAPL, MSFT, GOOG, NVDA, TSLA) with 3,076 embedded document chunks
+- **Financial Data**: SEC 10-K filings from 5 companies (AAPL, MSFT, GOOG, NVDA, TSLA) with 3,076 embedded document chunks
 - **Multi-Agent RAG**: OpenAI Swarm orchestration with 5 specialized agents (Data Retrieval, Financial Extraction, Analysis, Synthesis, Citation)
 - **Comprehensive Metrics**: 4-dimensional evaluation (Retrieval Quality 50-85%, Answer Accuracy 68-88%, Business Value 65-90%, Cost Efficiency)
 - **Enterprise Governance**: Role-based access (Admin, Data Owner, Business User, Auditor) across 6 divisions with 207 users
-- **Production Security**: Input validation, rate limiting (20/min, 100/hr), SQL injection & XSS protection
+- **Security**: Input validation, rate limiting (20/min, 100/hr), SQL injection & XSS protection
 - **Cloud-Native**: AWS deployment ready with ECS Fargate, auto-scaling, and ALB
 
 **Technology Stack:**
@@ -22,7 +22,7 @@ This platform demonstrates enterprise-grade GenAI capabilities:
 
 ## Multi-Agent RAG Architecture (OpenAI Swarm)
 
-The platform implements production-grade agent orchestration using **OpenAI Swarm** framework with 5 specialized agents working in sequence.
+The platform implements agent orchestration using **OpenAI Swarm** framework with 5 specialized agents working in sequence.
 
 ### Agent Orchestration (backend/common/swarm_agents.py)
 
@@ -151,9 +151,9 @@ Response with answer + sources + agents + comprehensive metrics
 
 ### Prompt Guardrails (3 Protection Layers)
 
-**backend/query_service/main.py** implements production security:
+**backend/query_service/main.py** implements  security:
 
-**1. Rate Limiting** (in-memory, upgrade to Redis for production)
+**1. Rate Limiting** (in-memory, upgrade to Redis for )
 - Per-user limits: 20 requests/minute, 100 requests/hour
 - Returns HTTP 429 when exceeded
 - Prevents abuse and controls costs
@@ -321,7 +321,7 @@ The platform includes real SEC 10-K forms from major corporations, providing aut
 **Available Companies**
 - **Microsoft Corporation** (1,426 vectors): Comprehensive collection of annual and quarterly filings with revenue breakdowns, cloud performance, and strategic initiatives
 - **NVIDIA Corp.** (550 vectors): GPU and AI accelerator filings featuring datacenter revenue, gaming performance, and AI chip sales
-- **Tesla Inc.** (500 vectors): Electric vehicle and energy filings with production numbers, automotive margins, and battery technology
+- **Tesla Inc.** (500 vectors): Electric vehicle and energy filings with  numbers, automotive margins, and battery technology
 - **Apple Inc.** (300 vectors): Consumer technology reports with product sales, services revenue, and supply chain analysis
 - **Alphabet Inc.** (300 vectors): Google parent company filings with advertising revenue, cloud growth, and AI investments
 
@@ -506,7 +506,7 @@ These metrics are displayed in the Use Cases page evaluation chart.
 - **Input Validation**: 3-1000 character question length (HTTP 400 for invalid)
 - **Query Sanitization**: Blocks SQL injection and XSS patterns (HTTP 400 for blocked)
 
-In-memory store for demo; upgrade to Redis for production.
+In-memory store for demo; upgrade to Redis for .
 
 ### Governance & Access Control
 - **4 User Roles**: Admin, Data Owner, Business User, Auditor

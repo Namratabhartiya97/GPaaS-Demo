@@ -1,6 +1,6 @@
 # GPaaS: Generative AI Platform as a Service
 
-A production-ready demo platform showcasing enterprise Generative AI implementation with OpenAI, Pinecone vector database, FastAPI microservices, and React frontend. Features real SEC filing data, multi-agent RAG workflows with comprehensive evaluation metrics, and complete governance controls.
+A demo platform showcasing enterprise Generative AI implementation with OpenAI, Pinecone vector database, FastAPI microservices, and React frontend. Features real SEC filing data, multi-agent RAG workflows with comprehensive evaluation metrics, and complete governance controls.
 
 ## Overview
 
